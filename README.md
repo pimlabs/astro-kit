@@ -30,7 +30,7 @@ The `starter:` globs in `kit.yml` decide the split: a rendered path that matches
 
 ## Install
 
-Needs `bun` and `git`, and a `git` that can read `github.com/pimlabs/astro-kit`.
+Needs [bun](https://bun.sh) 1.2.21 or later and `git`. `new` makes the first commit of a site, so git must know your name and email: `git config --global user.name` and `git config --global user.email` each print one, or set them first. No GitHub account is needed until you push a site.
 
 ```sh
 # on your laptop, once
@@ -39,8 +39,10 @@ cd ~/Developer/tools/astro-kit
 bun install
 mkdir -p ~/.local/bin ~/.claude/skills
 ln -s "$PWD/bin/astro-kit" ~/.local/bin/astro-kit     # the command
-ln -s "$PWD/skill" ~/.claude/skills/astro-kit         # the Claude Code skill
+ln -s "$PWD/skill" ~/.claude/skills/astro-kit         # the Claude Code skill, only if you use it
 ```
+
+`~/.local/bin` must be on your `PATH`. If the next command is not found, add `export PATH="$HOME/.local/bin:$PATH"` to your shell's startup file and open a new terminal.
 
 Check it:
 
@@ -70,7 +72,7 @@ bun install
 git add bun.lock && git commit -m "Add bun.lock"
 bun run dev          # http://localhost:4321/
 bun run check && bun test && bun run build
-bun run doctor       # what still blocks launch
+bun run doctor       # what still blocks launch; it exits 1 on a new site
 ```
 
 `new` makes the first commit for you. CI installs with `--frozen-lockfile`, so `bun.lock` must be committed before the first push. From here, going live is [docs/guide/01-new-site.md](docs/guide/01-new-site.md).

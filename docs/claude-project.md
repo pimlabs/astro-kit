@@ -21,7 +21,8 @@ owner --asks--> coordinator --starts a thread, tells the owner in one line
 
 The coordinator also starts kit work that the owner did not ask for. It asks first before a release, a
 change that breaks existing sites, a change to the deploy workflow, or a step toward the public
-repository, and before a pull request with such a change is merged.
+repository, and before a pull request with such a change is merged. It also asks before a pull request
+from Dependabot, or one that changes a file under `.github/`, is merged.
 
 A release thread merges its own pull request, once the owner has asked for that exact version,
 under the conditions in [guide 04, section 7](guide/04-kit-maintenance.md#7-release). Then a thread
@@ -123,6 +124,7 @@ Coordinator
 - Start threads for kit work, and the verify thread of each pull request, without asking first. Tell the owner in one line what started.
 - Have a pull request merged without asking the owner once a separate verify thread reports it safe at its current head, its CI is green and nothing conflicts. Tell the owner afterwards.
 - Ask the owner before starting a release, a change that breaks existing sites, a change to the deploy workflow, or a step toward the public repository, and before a pull request with such a change is merged.
+- Ask the owner before merging a pull request from Dependabot, or one that changes any file under .github/.
 - Write no code and push nothing yourself.
 
 Every thread
@@ -158,10 +160,10 @@ Releases
 | `commit-msg` | a first line that is not a Conventional Commit (a merge, git's own `Revert "..."` and `Release vX.Y.Z` pass), and any `Co-Authored-By` or `Claude-Session` trailer or "Generated with/by Claude Code" line |
 | `pre-push` | a push to `main`, a push of any tag, and the deletion of anything on the remote |
 
-They exist because a thread's GitHub token has admin rights on the repository. A branch protection
-rule on `main` that also binds administrators stops a push there; without one, and for tags, only the
-instructions and the pre-push hook do. The hook stops honest mistakes only: `--no-verify` skips it,
-which is why the instructions forbid it.
+They exist because a thread's GitHub token has admin rights on the repository. GitHub protects `main`,
+for administrators too: a change gets there only through a pull request whose CI is green. Nothing on
+GitHub protects tags, so for those only the instructions and the pre-push hook do. The hook stops honest
+mistakes only: `--no-verify` skips it, which is why the instructions forbid it.
 
 The environment enables them for every clone. In a laptop clone, enable them once with
 `git config core.hooksPath .githooks`. A throwaway copy of the repo, as in
