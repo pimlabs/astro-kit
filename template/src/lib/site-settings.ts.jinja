@@ -1,0 +1,156 @@
+/**
+ * Site settings: parse the shape, then normalise the values.
+ *
+ * Every leaf is `.nullish()` because Keystatic's fields leave out a key,
+ * or write `""` or `null`, when cleared, so a stricter type would let one
+ * editor click kill a deploy. That widens each field to `string | null |
+ * undefined`, which is why a second pass below turns the parsed value back into
+ * the plain `string` / `string[]` shape the rest of the site expects.
+ *
+ * This module is read by unit tests through seo.ts, so it must not import
+ * anything from `astro:*`.
+ */
+
+import { z } from 'astro/zod';
+import raw from '../data/site-settings.json';
+import { PHONE_NUMBER, WEB_ADDRESS } from './field-rules';
+import { SOCIAL_PLATFORMS } from './social';
+
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number]['value'];
+
+export interface SiteSettings {
+  identity: {
+    name: string;
+    legalName: string;
+    alternateName?: string;
+    tagline?: string;
+    statement?: string;
+  };
+  seo: { defaultTitle: string; defaultDescription: string };
+  contact: { email?: string; phone?: string };
+  address: {
+    lines: string[];
+    postal?: {
+      streetAddress: string;
+      addressLocality: string;
+      addressRegion?: string;
+      postalCode?: string;
+      addressCountry: string;
+    };
+  };
+  social: { platform: SocialPlatform; label: string; icon: string | null; url: string }[];
+}
+
+const text = z.string().nullish();
+
+const SiteSettingsSchema = z.object({
+  identity: z
+    .object({
+      name: text,
+      legalName: text,
+      alternateName: text,
+      tagline: text,
+      statement: text,
+    })
+    .nullish(),
+  seo: z.object({ defaultTitle: text, defaultDescription: text }).nullish(),
+  contact: z.object({ email: text, phone: text }).nullish(),
+  address: z
+    .object({
+      lines: z.array(z.string()).nullish(),
+      postal: z
+        .object({
+          streetAddress: text,
+          addressLocality: text,
+          addressRegion: text,
+          postalCode: text,
+          addressCountry: text,
+        })
+        .nullish(),
+    })
+    .nullish(),
+  social: z.array(z.object({ platform: text, url: text })).nullish(),
+});
+
+const parsed = SiteSettingsSchema.parse(raw);
+
+// Last-resort values, rendered from the answers given to `astro-kit new`. The
+// admin cannot save these fields blank, so this table is only read when the
+// JSON was damaged by a hand edit or a bad merge; without it a blank would
+// print the string "undefined" into the page title, the OG card and llms.txt.
+// The JSON wins whenever the two disagree.
+const FALLBACK = {
+  name: [[ site_name | dump ]],
+  defaultTitle: [[ site_name | dump ]],
+  defaultDescription: [[ site_description | dump ]],
+};
+
+/** Trim; an empty string is not a value. */
+const opt = (value: string | null | undefined): string | undefined => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+};
+
+/** A value the admin form would refuse counts as empty, and the build says so. */
+const matching = (field: string, value: string | null | undefined, rule: RegExp): string | undefined => {
+  const text = opt(value);
+  if (!text || rule.test(text)) return text;
+  console.warn(`[site-settings] ${field} "${text}" is left out: it does not match its rule in src/lib/field-rules.ts.`);
+  return undefined;
+};
+
+const req = (value: string | null | undefined, fallback: string): string => opt(value) ?? fallback;
+
+const platformsByValue = new Map<string, (typeof SOCIAL_PLATFORMS)[number]>(
+  SOCIAL_PLATFORMS.map((platform) => [platform.value, platform])
+);
+
+const name = req(parsed.identity?.name, FALLBACK.name);
+
+// The postal address is structured data for search engines. A half-filled one
+// is worse than none, so it exists only when street, locality and country are
+// all set.
+const streetAddress = opt(parsed.address?.postal?.streetAddress);
+const addressLocality = opt(parsed.address?.postal?.addressLocality);
+const addressCountry = opt(parsed.address?.postal?.addressCountry);
+
+export const SITE_SETTINGS: SiteSettings = {
+  identity: {
+    name,
+    legalName: req(parsed.identity?.legalName, name),
+    alternateName: opt(parsed.identity?.alternateName),
+    tagline: opt(parsed.identity?.tagline),
+    statement: opt(parsed.identity?.statement),
+  },
+  seo: {
+    defaultTitle: req(parsed.seo?.defaultTitle, FALLBACK.defaultTitle),
+    defaultDescription: req(parsed.seo?.defaultDescription, FALLBACK.defaultDescription),
+  },
+  contact: {
+    email: opt(parsed.contact?.email),
+    phone: matching('contact.phone', parsed.contact?.phone, PHONE_NUMBER),
+  },
+  address: {
+    lines: (parsed.address?.lines ?? []).map((line) => line.trim()).filter(Boolean),
+    postal:
+      streetAddress && addressLocality && addressCountry
+        ? {
+            streetAddress,
+            addressLocality,
+            addressRegion: opt(parsed.address?.postal?.addressRegion),
+            postalCode: opt(parsed.address?.postal?.postalCode),
+            addressCountry,
+          }
+        : undefined,
+  },
+  // An entry without a full web address is dropped: an icon that goes nowhere is worse than
+  // a missing one. An unknown platform is dropped too, so a hand-edited value
+  // cannot reach the footer without an icon.
+  social: (parsed.social ?? []).flatMap((entry) => {
+    const url = matching('social url', entry.url, WEB_ADDRESS);
+    const platform = platformsByValue.get(opt(entry.platform)?.toLowerCase() ?? '');
+    return url && platform
+      ? [{ platform: platform.value, label: platform.label, icon: platform.icon, url }]
+      : [];
+  }),
+};

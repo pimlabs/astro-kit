@@ -1,0 +1,202 @@
+/**
+ * The strict readers of the blog. Pages use these and never call getCollection()
+ * themselves. The rules (what is live, order, related) are in src/kit/blog.ts.
+ *
+ * An editor's mistake never fails a deploy: an article without a title or a date
+ * is left out with a warning in the build, a category that no longer exists is
+ * ignored, and a missing photo leaves the photo out.
+ */
+import { getCollection, type CollectionEntry } from 'astro:content';
+import type { ImageMetadata } from 'astro';
+import { SLUG, isLive, newestFirst, paginate, plainText, readingMinutes, today } from '../kit/blog';
+import { ROUTE_SEO, SITE_NAME, editableSeo, machineDate, metaDescription, type RouteSeo } from './seo';
+import { TIME_ZONE, UI } from './ui';
+
+/** Articles on one page of a list. Changing it later moves articles to other /page/ addresses. */
+export const ARTICLES_PER_PAGE = 12;
+
+export const BLOG_PATH = '/blog/';
+const articlePath = (slug: string) => `${BLOG_PATH}${slug}/`;
+const categoryPath = (key: string) => `${BLOG_PATH}category/${key}/`;
+/** The address of one page of a list. The first page is the list itself. */
+export const listPath = (path: string, number: number) => (number === 1 ? path : `${path}page/${number}/`);
+
+/**
+ * Where drafts and articles dated in the future are shown too: in dev, and in the
+ * preview of a branch made in the admin (`content/`). GitHub Actions sets
+ * GITHUB_REF; on main neither is true. An archived article is shown nowhere, so
+ * that the preview of archiving one shows what will happen.
+ */
+const SHOWS_UNPUBLISHED = import.meta.env.DEV || (process.env.GITHUB_REF ?? '').startsWith('refs/heads/content/');
+
+export interface Category {
+  /** The file name in src/data/categories/, and the end of its address. */
+  key: string;
+  name: string;
+  intro: string;
+  path: string;
+  seoTitle: string;
+  seoDescription: string;
+}
+
+export interface Article {
+  slug: string;
+  path: string;
+  title: string;
+  publishDate: string;
+  updatedDate: string | null;
+  /** The key of a category that exists, or null. */
+  category: string | null;
+  categoryName: string | null;
+  tags: string[];
+  cover: ImageMetadata | null;
+  coverAlt: string;
+  /** The description, or else the beginning of the text, as long as a search result. */
+  summary: string;
+  minutes: number;
+  seoTitle: string;
+  /** For `render(article.entry)`. */
+  entry: CollectionEntry<'posts'>;
+}
+
+// Lazy, and nothing here reads a property of a module: that would copy the
+// full-size original into dist/ (.claude/rules/image-pipeline.md).
+const images = import.meta.glob<{ default: ImageMetadata }>('../assets/images/**/*.{jpg,jpeg,png,webp,avif,gif,svg}', {
+  caseSensitive: false,
+});
+
+async function imageAt(path: string, owner: string): Promise<ImageMetadata | null> {
+  if (!path) return null;
+  const load = images[`../assets/images/${path}`];
+  if (load) return (await load()).default;
+  console.warn(`[blog] ${owner}: src/assets/images/${path} does not exist, so the article shows no photo.`);
+  return null;
+}
+
+/** Every page asks for the categories, and one warning is enough. */
+const refused = new Set<string>();
+
+/** The form refuses such a slug, so only a file made by hand can have one. */
+const isAddress = ({ id }: { id: string }, folder: string): boolean => {
+  if (SLUG.test(id)) return true;
+  const file = `${folder}/${id}`;
+  if (!refused.has(file)) console.warn(`[blog] ${file}: a file name holds lowercase letters and digits, with one hyphen or underscore between words, so this one is not on the site.`);
+  refused.add(file);
+  return false;
+};
+
+/** In alphabetical order. */
+export async function getCategories(): Promise<Category[]> {
+  return (await getCollection('categories', (entry) => isAddress(entry, 'src/data/categories')))
+    .flatMap(({ id, data }): Category[] => (data.name ? [{ ...data, key: id, path: categoryPath(id) }] : []))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function readArticles(): Promise<Article[]> {
+  const day = today(TIME_ZONE);
+  const names = new Map((await getCategories()).map((category) => [category.key, category.name]));
+  const found = await Promise.all(
+    (await getCollection('posts', (entry) => isAddress(entry, 'src/content/posts'))).map(async (entry): Promise<Article[]> => {
+      const { id: slug, data } = entry;
+      const unpublished = data.status !== 'published';
+      if (data.status === 'archived' || (unpublished && !SHOWS_UNPUBLISHED)) return [];
+      // A draft may have no date yet; where drafts are shown, it stands under today.
+      const publishDate = machineDate(data.publishDate) ?? (unpublished ? day : undefined);
+      if (!data.title || !publishDate) {
+        console.warn(`[blog] src/content/posts/${slug}.md has no ${data.title ? 'publish date' : 'title'}, so it is not on the site.`);
+        return [];
+      }
+      if (!SHOWS_UNPUBLISHED && !isLive({ status: data.status, publishDate }, day)) return [];
+      const text = plainText(entry.body ?? '');
+      const category = names.has(data.category) ? data.category : null;
+      if (data.category && !category) {
+        console.warn(`[blog] src/content/posts/${slug}.md: the category "${data.category}" does not exist, so only the blog lists it.`);
+      }
+      return [
+        {
+          slug,
+          path: articlePath(slug),
+          title: data.title,
+          publishDate,
+          updatedDate: machineDate(data.updatedDate) ?? null,
+          category,
+          categoryName: category && (names.get(category) ?? null),
+          tags: data.tags ?? [],
+          cover: await imageAt(data.cover, slug),
+          coverAlt: data.coverAlt,
+          summary: data.description || metaDescription(text),
+          minutes: readingMinutes(text),
+          seoTitle: data.seoTitle,
+          entry,
+        },
+      ];
+    })
+  );
+  return found.flat().sort(newestFirst);
+}
+
+// One read for a whole build. Dev reads again on every request, so a save shows at once.
+let articles: Promise<Article[]> | undefined;
+let seoRows: Promise<Record<string, RouteSeo>> | undefined;
+
+/** Everything on the site, newest first. */
+export function getArticles(): Promise<Article[]> {
+  if (import.meta.env.DEV) return readArticles();
+  return (articles ??= readArticles());
+}
+
+export interface ArticleList {
+  /** Null for the blog itself. */
+  category: Category | null;
+  path: string;
+  number: number;
+  total: number;
+  items: Article[];
+}
+
+/** Every page of the blog and of its categories. */
+export async function getLists(): Promise<ArticleList[]> {
+  const all = await getArticles();
+  const lists = [
+    { category: null, path: BLOG_PATH, items: all },
+    ...(await getCategories()).map((category) => ({
+      category,
+      path: category.path,
+      items: all.filter((article) => article.category === category.key),
+    })),
+  ];
+  return lists.flatMap(({ category, path, items }) => paginate(items, ARTICLES_PER_PAGE).map((page) => ({ category, path, ...page })));
+}
+
+/**
+ * The search title and description of every blog page. Two pages that share one
+ * fail scripts/check-dist-seo.mjs, so a text another page already has gives way.
+ * The oldest article keeps its own: a new twin never changes a page that ranks.
+ */
+async function readSeo(): Promise<Record<string, RouteSeo>> {
+  const rows = { ...ROUTE_SEO };
+  const add = (path: string, title: string[], description: string[]) => {
+    rows[path] = editableSeo(path, { title, description }, rows);
+  };
+  for (const list of await getLists()) {
+    const { category, number } = list;
+    if (!category && number === 1) continue; // its row is in ROUTE_SEO
+    const name = category?.name ?? UI.blog.title;
+    const title = category?.seoTitle || name;
+    const description = category ? category.seoDescription || plainText(category.intro) || UI.blog.categoryDescription(name) : UI.blog.description;
+    const page = UI.blog.page(number);
+    if (number === 1) add(list.path, [title, name], [description, UI.blog.categoryDescription(name)]);
+    else add(listPath(list.path, number), [`${title}, ${page}`], [`${page}. ${description}`]);
+  }
+  for (const article of (await getArticles()).toReversed()) {
+    add(article.path, [article.seoTitle, article.title], [article.summary, article.title]);
+  }
+  return rows;
+}
+
+/** The title and description of a blog page, to spread into <Layout>. */
+export async function blogSeo(path: string): Promise<RouteSeo> {
+  const rows = await (import.meta.env.DEV ? readSeo() : (seoRows ??= readSeo()));
+  const { title, description } = rows[path] ?? { title: UI.blog.title, description: UI.blog.description };
+  return { title: `${title} | ${SITE_NAME}`, description };
+}

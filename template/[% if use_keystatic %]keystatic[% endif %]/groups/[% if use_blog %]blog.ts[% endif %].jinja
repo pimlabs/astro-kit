@@ -1,0 +1,141 @@
+import { collection, fields } from '@keystatic/core';
+import { newestArticlesFirst, outlined } from '../../src/kit/admin-article';
+import { counted, section } from '../../src/kit/admin-fields';
+import { branchPreview } from '../../src/kit/branch-preview';
+import { ARTICLE_STATUSES, SLUG } from '../../src/kit/blog';
+import { photoName } from '../../src/kit/photo';
+import { photo } from '../../src/kit/photo-field';
+
+// Read by `src/content.config.ts` (the shape) and `src/lib/articles.ts` (the
+// rules). `path` and `format` here must match the globs there.
+
+const image = {
+  // Keystatic adds the slug of the entry, so the stored value is posts/<slug>/cover.jpg.
+  directory: 'src/assets/images/posts',
+  publicPath: 'posts',
+};
+
+const slug = (description: string) => ({
+  label: 'Slug',
+  description,
+  validation: { pattern: { regex: SLUG, message: 'Use lowercase letters and digits, with one hyphen or underscore between words. No spaces.' } },
+});
+
+const searchTitle = (empty: string) =>
+  counted(
+    fields.text({
+      label: 'Title in search results',
+      description: `Put the words people search for first. The site name is added after it. ${empty}`,
+    }),
+    60
+  );
+
+const searchDescription = (empty: string) =>
+  counted(
+    fields.text({
+      label: 'Description in search results',
+      description: `The grey text under the link. Say what the page answers. ${empty}`,
+      multiline: true,
+    }),
+    155
+  );
+
+export const blogCollections = {
+  posts: collection({
+    label: 'Articles',
+    path: 'src/content/posts/*',
+    slugField: 'title',
+    format: { data: 'yaml', contentField: 'body' },
+    entryLayout: 'content',
+    columns: ['title', 'status', 'publishDate'],
+    parseSlugForSort: newestArticlesFirst,
+    previewUrl: branchPreview('/blog/{slug}/'),
+    schema: {
+      title: fields.slug({
+        name: { label: 'Title', validation: { isRequired: true } },
+        slug: slug('The end of the web address, made from the title. Do not change it once the article is published: old links stop working[% if intake == 'rebuild' %], and for an article from the old site the next update of the site can fail[% endif %].'),
+      }),
+      _publish: section('Publish'),
+      status: fields.select({
+        label: 'Status',
+        description: 'Draft: not on the site. Published: on the site from the publish date. Archived: taken off the site and kept here.[% if intake == 'rebuild' %] Ask a developer before you archive an article from the old site: its address needs a redirect first, or the next update of the site can fail.[% endif %]',
+        options: ARTICLE_STATUSES,
+        defaultValue: 'draft',
+      }),
+      publishDate: fields.date({
+        label: 'Publish date',
+        description: 'Needed to publish: without a date the article stays off the site. With a date in the future it appears by itself on that day.',
+        defaultValue: { kind: 'today' },
+      }),
+      updatedDate: fields.date({
+        label: 'Last updated',
+        description: 'Only when the content changed in a way that matters to a reader, not for a typing error.',
+      }),
+      _topic: section('Category and tags'),
+      category: fields.relationship({
+        label: 'Category',
+        description: 'The topic page that lists this article. Make a new one under Categories. Empty: only the blog lists it.',
+        collection: 'categories',
+      }),
+      // Not a fields.array, which must not stand beside a photo or a body.
+      tags: fields.multiRelationship({
+        label: 'Tags',
+        description: 'Articles that share a tag are shown under each other. Make a new one under Tags.',
+        collection: 'tags',
+      }),
+      _image: section('Featured image'),
+      cover: photo({ label: 'Photo', description: 'Above the article, on its card, and when someone shares the link.', ...image }),
+      coverAlt: fields.text({
+        label: 'Alt text',
+        description: 'What the photo shows, in one short sentence. Read out to blind visitors. Empty: the photo is only decoration.',
+      }),
+      _seo: section('Search results', 'How this article looks in Google. The page itself does not change.'),
+      seoTitle: searchTitle('Empty: the title is used.'),
+      description: searchDescription('Also the text on the card of the article. Empty: the beginning of the text is used.'),
+      // fields.mdx, not fields.markdoc: Markdoc saves a table as a tag that Astro prints as raw text.
+      body: outlined(
+        fields.mdx({
+          label: 'Text',
+          extension: 'md',
+          options: {
+            // The page prints the only Heading 1.
+            heading: [2, 3, 4],
+            image: { directory: image.directory, publicPath: '../../assets/images/posts', transformFilename: photoName },
+          },
+        })
+      ),
+    },
+  }),
+
+  categories: collection({
+    label: 'Categories',
+    path: 'src/data/categories/*',
+    slugField: 'name',
+    format: { data: 'json' },
+    columns: ['name'],
+    previewUrl: branchPreview('/blog/category/{slug}/'),
+    schema: {
+      name: fields.slug({
+        name: { label: 'Name', description: 'A new category has its own page at once.', validation: { isRequired: true } },
+        slug: slug('The end of the web address. Do not change it later: articles refer to it, and old links stop working.'),
+      }),
+      intro: fields.text({ label: 'Introduction', description: 'Under the heading of the category page. Empty: no text.', multiline: true }),
+      seoTitle: searchTitle('Empty: the name is used.'),
+      seoDescription: searchDescription('Empty: the introduction is used, or else a standard text.'),
+    },
+  }),
+
+  tags: collection({
+    label: 'Tags',
+    path: 'src/data/tags/*',
+    slugField: 'name',
+    format: { data: 'json' },
+    columns: ['name'],
+    schema: {
+      name: fields.slug({
+        name: { label: 'Name', description: 'A tag connects articles about the same thing. It has no page of its own.', validation: { isRequired: true } },
+        slug: slug('Never shown on the site. Do not change it later: articles refer to it.'),
+      }),
+    },
+  }),
+};

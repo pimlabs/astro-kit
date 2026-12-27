@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>{{ORIGIN}}/</loc><lastmod>2026-01-05</lastmod></url>
+<url><loc>{{ORIGIN}}/about</loc><lastmod>2026-02-01</lastmod></url>
+<url><loc>{{ORIGIN}}/services/</loc></url>
+<url><loc>{{ORIGIN}}/contact</loc></url>
+<url><loc>{{ORIGIN}}/team</loc></url>
+<url><loc>{{ORIGIN}}/kontak</loc></url>
+<url><loc>{{ORIGIN}}/p/1</loc></url>
+<url><loc>{{ORIGIN}}/p/2</loc></url>
+<url><loc>{{ORIGIN}}/p/3</loc></url>
+<url><loc>{{ORIGIN}}/p/4</loc></url>
+<url><loc>{{ORIGIN}}/p/5</loc></url>
+<url><loc>{{ORIGIN}}/p/6</loc></url>
+</urlset>

@@ -1,0 +1,86 @@
+---
+paths:
+  - "spec/**"
+  - "audit/**"
+  - "public/_redirects"
+  - "src/data/**"
+  - "src/content/**"
+  - "src/pages/**"
+  - "src/styles/global.css"
+---
+
+# Intake: spec, audit and the gates
+
+Managed by astro-kit. This site keeps the text it may publish in `spec/`, and on
+a rebuild the plan for the old site's URLs in `audit/`. Two scripts check it:
+`scripts/check-spec.mjs` and, on a rebuild, `scripts/check-parity.mjs`. Both
+are dependency-free and small on purpose.
+
+## Never invent content
+
+Every sentence in `spec/content/` comes from a source and names it: a repo path
+with lines (`spec/sources/narrative.md#L12-L40`, `audit/pages/about-us.md`) or
+`owner: <name>, <date>, <channel>`. A fact with no source is a row in
+`spec/questions.md` and an empty section, never a plausible sentence. Names,
+figures, prices, clients, legal text and collection entries are never drafted.
+An empty section is correct. A convincing one is a defect.
+
+- **Only a human sets `status: approved`.** You may write down an approval the
+  owner gave in words, with the owner as `approvedBy`, the date, and the channel
+  in `source`. Never approve your own work.
+- **Drafted copy lives in `spec/drafts/`**, only when the owner asked for it, and
+  each section ends with a comment naming what it rests on. It moves into
+  `spec/content/` verbatim, comments included, when the owner approves it.
+- **Approved copy moves into the site verbatim**: into `src/data/`, Keystatic
+  entries, `src/content/` or the page. Do not tidy it on the way. `seo.title`
+  and `seo.description` come from the spec file. The gate accepts a later
+  change in the admin only when an earlier commit has both the approved spec and
+  the same text in that field. Forms come from
+  `spec/features.md` only.
+- Pages never read `spec/`. Comments and `## unplaced` blocks never render.
+
+## Design tokens
+
+Nothing the kit measured is applied by itself. A token in `spec/design.md` with
+status `proposed` stays out of `src/styles/global.css`. When a row is
+`approved`, copy the value by hand with a one-line comment naming its row. A lab
+route under `/lab/` overrides `--color-*` and `--font-*` on its own wrapper and
+never edits `global.css`. Lab routes are never built for production.
+
+## Generated files (rebuild)
+
+`audit/urls.json`, `MANIFEST.md`, `robots.txt`, `sitemaps/`, `live/`, `pages/`,
+`design/` and `cutover-check.md` are written by `astro-kit audit`. Never edit
+one by hand: re-run the command. In `audit/url-map.md` only `action`, `target`
+and `decision` are human, and a re-run keeps them. `spec/references/<host>/` and
+`spec/references/palette/` are written by `astro-kit capture` and
+`astro-kit palette` the same way.
+
+## Redirects
+
+Every legacy URL is `keep`, `redirect` or `gone` in `audit/url-map.md`, and a
+`pending` row blocks production.
+
+- Rules in `public/_redirects` are exact and 301. No splat, no `:placeholder`,
+  and no rule from a path that is also a built page.
+- A page path gets both forms, `/old` and `/old/`, because neither is a static
+  asset and Cloudflare cannot normalise them for you.
+- The target is the final URL, never another redirect.
+- Never a redirect to a page that does not exist to make a row pass.
+- `gone` needs a decision id in `docs/decisions.md`.
+- `bun run check:parity` prints the missing rules as a block to paste.
+
+## The gates
+
+```sh
+bun run check:spec              # before the build: the spec is well formed
+bun run check:parity            # rebuild: the redirect map is complete
+bun run build && bun run gate   # after the build: dist/ carries only approved content
+bun run gate -- --production    # rehearse launch
+bun run doctor                  # what still blocks launch
+```
+
+Structure findings always fail. Approval and parity findings are reported until
+`route_mode` is not `none`, then a push to `main` fails on them. That switch is
+the launch, or on a rebuild the cutover. Fix the cause of a finding. Do not edit
+a gate, change a status, or add a redirect only to make a line go green.

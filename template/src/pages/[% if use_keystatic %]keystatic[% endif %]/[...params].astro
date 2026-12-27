@@ -1,0 +1,269 @@
+---
+// -----------------------------------------------------------------------------
+// Keystatic admin, hand-written for a STATIC build with no adapter.
+//
+// `@keystatic/astro`'s official integration injects its own
+// `/keystatic/[...params]` route with `prerender: false`, which needs an
+// adapter. This site is `output: 'static'`, so that integration is deliberately
+// NOT in `astro.config.mjs` and must not be added. This file does what it would
+// have done, minus the server half.
+//
+// What that costs:
+//
+//   * There is no `/api/keystatic/*` route in production. Cloud storage talks
+//     to keystatic.cloud from the browser, and `local` storage in dev uses the
+//     dev-only route from src/kit/keystatic-api.ts.
+//   * Every URL the admin can land on has to be enumerated ahead of time by
+//     `getStaticPaths()`, because a static host serves only files that exist.
+//     Client-side navigation never touches the network, so this matters only
+//     for a hard reload, a bookmark, or a pasted link.
+//
+// KNOWN AND ACCEPTED: an entry created through the admin has no page until the
+// next build. Hard-reloading that exact URL lands on the SPA fallback in
+// public/_redirects, which loads the app at /keystatic/ instead of the 404 page.
+// -----------------------------------------------------------------------------
+
+import fs from 'node:fs';
+import path from 'node:path';
+import keystaticConfig from '../../../keystatic.config';
+import Keystatic from '../../kit/KeystaticApp';
+import '../../kit/admin.css';
+
+// Structural on purpose: the exact generic signature of Keystatic's own
+// `Collection` type has changed between minor versions, and this route reads
+// one property off it.
+type KeystaticEntryGroup = { path?: string };
+
+export async function getStaticPaths() {
+  // Every helper is declared INSIDE this function, which looks odd and is not a
+  // style choice. Astro hoists `getStaticPaths` out of the component and runs
+  // it in its own module scope; only the frontmatter's `import` statements come
+  // along. A top-level `const` in the frontmatter is left behind, and calling
+  // it from here fails at build time with a bare `<name> is not defined`.
+
+  // Extensions a Keystatic entry can be stored as. Scanning is deliberately
+  // extension-agnostic: if keystatic.config.ts and src/content.config.ts ever
+  // disagree, the admin shows "zero entries" and that must not ALSO show up
+  // here as missing pages, which would make one bug look like two.
+  const ENTRY_FILE_EXTENSIONS = ['.yaml', '.yml', '.json', '.md', '.mdx', '.mdoc', '.markdoc'];
+
+  // Mirrors Keystatic's own `fixPath`.
+  const fixPath = (value: string) => value.replace(/^\.?\/+/, '').replace(/\/*$/, '');
+
+  const hasEntryExtension = (filename: string) =>
+    ENTRY_FILE_EXTENSIONS.some((extension) => filename.endsWith(extension));
+
+  const stripEntryExtension = (filename: string) => {
+    const extension = ENTRY_FILE_EXTENSIONS.find((candidate) => filename.endsWith(candidate));
+    return extension ? filename.slice(0, -extension.length) : filename;
+  };
+
+  // Where a collection's entries live, from the same `path` string Keystatic
+  // parses:
+  //
+  //   'src/content/posts/*'   -> entries are FILES
+  //   'src/content/posts/*/'  -> entries are DIRECTORIES holding `index.<ext>`
+  //   '.../**'                -> as above, but slugs may nest
+  //
+  // Keystatic's rule for file versus directory is exactly "does the configured
+  // path end with a slash". With no path the default is `<key>/*/`.
+  const resolveCollectionLocation = (collectionKey: string, collection: KeystaticEntryGroup) => {
+    const configured = collection.path ?? `${collectionKey}/*/`;
+    return {
+      dir: fixPath(configured.replace(/\*\*?.*$/, '')),
+      nested: configured.includes('**'),
+      entriesAreDirectories: configured.endsWith('/'),
+    };
+  };
+
+  // Slugs of the entries on disk right now. `node:fs` on purpose: never
+  // `import.meta.glob`, which hands the matched files to the bundler, and that
+  // tries to parse `.yaml` and `.md` content as JavaScript.
+  const readCollectionSlugs = (
+    projectRoot: string,
+    collectionKey: string,
+    collection: KeystaticEntryGroup
+  ) => {
+    const { dir, nested, entriesAreDirectories } = resolveCollectionLocation(
+      collectionKey,
+      collection
+    );
+    const root = path.join(projectRoot, dir);
+    if (!fs.existsSync(root)) return [];
+
+    const slugs: string[] = [];
+
+    const walk = (absoluteDir: string, slugPrefix: string) => {
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(absoluteDir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+
+        if (entry.isDirectory()) {
+          if (entriesAreDirectories) {
+            const contents = fs.readdirSync(path.join(absoluteDir, entry.name));
+            const hasIndex = contents.some(
+              (name: string) => hasEntryExtension(name) && stripEntryExtension(name) === 'index'
+            );
+            if (hasIndex) slugs.push(`${slugPrefix}${entry.name}`);
+          }
+          if (nested) walk(path.join(absoluteDir, entry.name), `${slugPrefix}${entry.name}/`);
+          continue;
+        }
+
+        if (!entriesAreDirectories && entry.isFile() && hasEntryExtension(entry.name)) {
+          slugs.push(`${slugPrefix}${stripEntryExtension(entry.name)}`);
+        }
+      }
+    };
+
+    walk(root, '');
+    return slugs.sort();
+  };
+
+  // `process.cwd()` is the project root under `astro dev` and `astro build`.
+  // `import.meta.url` would be wrong: during a build this code is bundled into
+  // `dist/.prerender/`, far from `src/`.
+  const projectRoot = process.cwd();
+
+  // Each route is written the way Keystatic's router reads it: the pathname
+  // without the leading `/keystatic/`, split on `/`. The empty string is the
+  // admin root.
+  const routes = [''];
+
+  // The Cloud OAuth callback. Without this exact path, Cloud login sends the
+  // browser to a 404 halfway through the handshake. Keystatic matches the
+  // literal `cloud/oauth/callback` before any branch handling, so it is never
+  // branch-scoped below.
+  routes.push('cloud/oauth/callback');
+
+  // Where the Preview button goes (src/kit/branch-preview.ts). Never branch-scoped.
+  routes.push('preview');
+
+  for (const singletonKey of Object.keys(keystaticConfig.singletons ?? {})) {
+    routes.push(`singleton/${singletonKey}`);
+  }
+
+  for (const [collectionKey, collection] of Object.entries(
+    keystaticConfig.collections ?? {}
+  ) as [string, KeystaticEntryGroup][]) {
+    // The list view, and the create form: "New entry" is a URL an editor can
+    // reload on.
+    routes.push(`collection/${collectionKey}`);
+    routes.push(`collection/${collectionKey}/create`);
+
+    for (const slug of readCollectionSlugs(projectRoot, collectionKey, collection)) {
+      routes.push(`collection/${collectionKey}/item/${slug}`);
+    }
+  }
+
+  // Cloud (and GitHub) storage put the branch in the URL, and only `local`
+  // storage renders the unprefixed shape. Branch names cannot be enumerated, so
+  // the default branch gets real files; a hard reload on another branch falls
+  // back to the SPA rule. Both shapes are emitted unconditionally because the
+  // storage kind differs between dev (`local`) and the build (`cloud`).
+  const defaultBranch = process.env.KEYSTATIC_DEFAULT_BRANCH || 'main';
+  const branchPrefix = `branch/${encodeURIComponent(defaultBranch)}`;
+  const branchScoped = routes
+    .filter((route) => route !== 'cloud/oauth/callback' && route !== 'preview')
+    .map((route) => (route === '' ? branchPrefix : `${branchPrefix}/${route}`));
+
+  return [...routes, ...branchScoped].map((route) => ({
+    // An empty rest parameter must be `undefined`, not `''`, for Astro to treat
+    // it as the bare `/keystatic` route.
+    params: { params: route === '' ? undefined : route },
+  }));
+}
+
+// A glob, not an import: a site that chose no icons has no such file. Without
+// `import: 'default'`: a site's own older file may have no default export, and
+// naming one it lacks stops the build.
+const [iconFile] = Object.values(
+  import.meta.glob<{ default?: unknown }>('../../../keystatic/menu-icons.ts', { eager: true })
+);
+const menuIcons = typeof iconFile?.default === 'string' ? iconFile.default : undefined;
+// Once, on the admin root, not on each of its pages.
+if (iconFile && !menuIcons && !Astro.params.params) {
+  console.warn('[admin] keystatic/menu-icons.ts does not default-export menuIconStyle(icons, { ... }), so the menu has no icons.');
+}
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {/* The admin is not part of the site: no Seo component, canonical,
+         analytics, consent banner, header or footer, and it must never be
+         indexed. This tag is one of three layers with the X-Robots-Tag rule in
+         public/_headers and the sitemap filter in astro.config.mjs. */}
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Content admin</title>
+    {menuIcons && <style is:inline set:html={menuIcons} />}
+
+    {/*
+      Strip a trailing slash BEFORE React mounts.
+
+      Keystatic's router does `pathname.replace(/^\/keystatic\/?/, '')` and
+      splits the rest on '/'. A trailing slash leaves an empty final segment, so
+      `/keystatic/cloud/oauth/callback/` parses as four params and stops
+      matching the three-param callback route. The screen says "Not found" and
+      Cloud login dead-ends with nothing in the console.
+
+      The router reads `window.location.href` once, in a `useState` initialiser,
+      so rewriting the URL after mount is too late. `is:inline` makes this run
+      during parse, ahead of the deferred module script. `replaceState` adds no
+      history entry.
+    */}
+    <script is:inline>
+      (function stripTrailingSlash() {
+        var pathname = window.location.pathname;
+        if (pathname.length > 1 && pathname.charAt(pathname.length - 1) === '/') {
+          window.history.replaceState(
+            null,
+            '',
+            pathname.replace(/\/+$/, '') + window.location.search + window.location.hash
+          );
+        }
+      })();
+    </script>
+
+    <style is:global>
+      /* The admin brings its own design system; it only needs a full-height box
+         and no inherited site styling. */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #fff;
+      }
+
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    {/* Keystatic's own UI has no `h1`, so without this the page has no
+         top-level landmark for a screen reader. */}
+    <h1 class="visually-hidden">Content admin</h1>
+
+    {/* `client:only="react"` because the admin is React Aria and browser-only.
+         The `makePage` call lives in src/kit/KeystaticApp.ts so this directive
+         has an import to resolve. */}
+    <Keystatic client:only="react" />
+  </body>
+</html>

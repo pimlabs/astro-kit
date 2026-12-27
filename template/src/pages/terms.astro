@@ -1,0 +1,21 @@
+---
+import { getEntry, render } from 'astro:content';
+import LegalLayout from '../layouts/LegalLayout.astro';
+import { UI } from '../lib/ui';
+
+const entry = await getEntry('pages', 'terms');
+
+if (!entry) {
+  throw new Error('Missing "terms" entry in the pages content collection (src/content/pages/terms.md).');
+}
+
+const { Content } = await render(entry);
+---
+
+<LegalLayout
+  title={entry.data.title ?? UI.nav.terms}
+  lastUpdated={entry.data.lastUpdated}
+  draft={entry.data.draft ?? false}
+>
+  <Content />
+</LegalLayout>

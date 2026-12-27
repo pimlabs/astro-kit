@@ -1,0 +1,97 @@
+[%- set env_names = {'ga4': 'GA_MEASUREMENT_ID', 'gtm': 'GTM_CONTAINER_ID', 'clarity': 'CLARITY_PROJECT_ID', 'meta_pixel': 'META_PIXEL_ID'} -%]
+import { describe, expect, test } from 'bun:test';
+import { consentVersion, resolveAnalyticsConfig, type ProviderKey } from './analytics';
+
+const OFF = '[[ env_prefix ]]ANALYTICS_OFF';
+const DEV = '[[ env_prefix ]]ANALYTICS_DEV';
+
+/** The selected providers in the order the consent version uses, with their env names. */
+const ORDER: ProviderKey[] = [
+[%- for p in ['ga4', 'gtm', 'clarity', 'meta_pixel'] %][% if p in analytics_providers %]
+  '[[ p ]]',
+[%- endif %][% endfor %]
+];
+const ENV_NAME: Record<ProviderKey, string> = {
+[%- for p in ['ga4', 'gtm', 'clarity', 'meta_pixel'] %][% if p in analytics_providers %]
+  [[ p ]]: '[[ env_prefix ]][[ env_names[p] ]]',
+[%- endif %][% endfor %]
+};
+const ALL_IDS = Object.fromEntries(ORDER.map((p) => [ENV_NAME[p], `id-${p}`]));
+const NO_SETTINGS = {};
+
+describe('resolveAnalyticsConfig', () => {
+  test('nothing configured is off: no ids, no providers, no warning', () => {
+    const config = resolveAnalyticsConfig({}, false, NO_SETTINGS);
+    expect(config).toEqual({ ids: {}, enabledProviders: [], disabledEvents: [], warnings: [] });
+    expect(consentVersion(config)).toBe('1:none');
+  });
+
+  test('blank, whitespace and undefined ids are off', () => {
+    for (const p of ORDER) {
+      for (const value of ['', '   ', '\t\n', undefined]) {
+        const config = resolveAnalyticsConfig({ [ENV_NAME[p]]: value }, false, NO_SETTINGS);
+        expect(config.enabledProviders).toEqual([]);
+      }
+    }
+  });
+
+  test('a configured id is the on switch, trimmed', () => {
+    for (const p of ORDER) {
+      const config = resolveAnalyticsConfig({ [ENV_NAME[p]]: '  abc-1  ' }, false, NO_SETTINGS);
+      expect(config.enabledProviders).toEqual([p]);
+      expect(config.ids).toEqual({ [p]: 'abc-1' });
+      expect(consentVersion(config)).toBe(`1:${p}`);
+    }
+  });
+
+  test('providers keep a fixed order whatever order the env lists them in', () => {
+    const reversed = Object.fromEntries(Object.entries(ALL_IDS).reverse());
+    const config = resolveAnalyticsConfig(reversed, false, NO_SETTINGS);
+    expect(config.enabledProviders).toEqual(ORDER);
+    expect(consentVersion(config)).toBe(`1:${ORDER.join('+') || 'none'}`);
+  });
+
+  test('the OFF variable is subtractive: ids present, nothing enabled, one warning', () => {
+    const config = resolveAnalyticsConfig({ ...ALL_IDS, [OFF]: '1' }, false, { events: { cta_click: false } });
+    expect(config.enabledProviders).toEqual([]);
+    expect(config.ids).toEqual({});
+    expect(config.disabledEvents).toEqual([]);
+    expect(config.warnings).toHaveLength(1);
+    expect(config.warnings[0]).toContain(OFF);
+  });
+
+  test('dev suppresses unless the DEV variable lifts it, and the DEV variable alone enables nothing', () => {
+    const suppressed = resolveAnalyticsConfig(ALL_IDS, true, NO_SETTINGS);
+    expect(suppressed.enabledProviders).toEqual([]);
+    expect(suppressed.warnings[0]).toContain('suppressed in dev');
+
+    const lifted = resolveAnalyticsConfig({ ...ALL_IDS, [DEV]: '1' }, true, NO_SETTINGS);
+    expect(lifted.enabledProviders).toEqual(ORDER);
+    expect(lifted.warnings).toEqual([]);
+
+    const flagAlone = resolveAnalyticsConfig({ [DEV]: '1' }, true, NO_SETTINGS);
+    expect(flagAlone.enabledProviders).toEqual([]);
+  });
+
+  test('an explicit false disables an event and absence does not', () => {
+    const config = resolveAnalyticsConfig({}, false, { events: { cta_click: false, email_click: true } });
+    expect(config.disabledEvents).toEqual(['cta_click']);
+  });
+
+  test('unreadable settings degrade towards measuring, never throw', () => {
+    for (const settings of [null, undefined, 'x', 3, { events: null }, { events: 'x' }, {}]) {
+      expect(resolveAnalyticsConfig({}, false, settings).disabledEvents).toEqual([]);
+    }
+  });
+});
+
+describe('consentVersion', () => {
+  test('is stable for one configuration and differs when the provider set changes', () => {
+    const a = resolveAnalyticsConfig(ALL_IDS, false, NO_SETTINGS);
+    const b = resolveAnalyticsConfig(ALL_IDS, false, NO_SETTINGS);
+    expect(consentVersion(a)).toBe(consentVersion(b));
+[%- if analytics_providers | length %]
+    expect(consentVersion(a)).not.toBe(consentVersion(resolveAnalyticsConfig({}, false, NO_SETTINGS)));
+[%- endif %]
+  });
+});

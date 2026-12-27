@@ -1,0 +1,60 @@
+/**
+ * WhatsApp settings: parse permissive, normalise strict, like site-settings.ts.
+ *
+ * `contacts` IS THE ONLY PLACE A WHATSAPP NUMBER LIVES. A page that prints or
+ * links one asks for it by id, so a page cannot carry another branch's number.
+ * A site that already keeps its branches in a data file maps that file into
+ * `contacts` below and removes the list from src/data/whatsapp.json[% if use_keystatic %] and from
+ * the `whatsapp` singleton[% endif %], so the number still has one home.
+ */
+
+import { z } from 'astro/zod';
+import raw from '../data/whatsapp.json';
+import { UI } from './ui';
+import { isWhatsAppNumber, type WhatsAppContact } from './whatsapp-link';
+
+export interface WhatsAppSettings {
+  /** The floating button. The page button has its own switch: its label. */
+  enabled: boolean;
+  label: string;
+  message: string;
+  contacts: WhatsAppContact[];
+  /** Undefined while the label is empty. */
+  pageButton?: { label: string; message: string };
+}
+
+const text = z
+  .string()
+  .nullish()
+  .transform((value) => value?.trim() ?? '');
+
+const parsed = z
+  .object({
+    enabled: z.boolean().nullish(),
+    label: text,
+    message: text,
+    contacts: z.array(z.object({ id: text, name: text, number: text })).nullish(),
+    pageButton: z.object({ label: text, message: text }).nullish(),
+  })
+  .parse(raw);
+
+// A contact without a name or a usable number is dropped: no button beats one
+// that opens the wrong chat. The build says so, and `bun run doctor` does too.
+const contacts = (parsed.contacts ?? []).filter((contact) => {
+  const usable = contact.name !== '' && isWhatsAppNumber(contact.number);
+  if (!usable) console.warn(`[whatsapp] contact "${contact.name || contact.id}" is left out: it needs a name and a number that starts with + and the country code.`);
+  return usable;
+});
+
+for (const id of new Set(contacts.map((contact) => contact.id))) {
+  const names = contacts.filter((contact) => contact.id === id).map((contact) => contact.name);
+  if (id !== '' && names.length > 1) console.warn(`[whatsapp] ${names.join(' and ')} share the id "${id}": a page that names it lists every contact. Give each its own id.`);
+}
+
+export const WHATSAPP: WhatsAppSettings = {
+  enabled: parsed.enabled === true,
+  label: parsed.label || UI.whatsapp.label,
+  message: parsed.message,
+  contacts,
+  pageButton: parsed.pageButton?.label ? parsed.pageButton : undefined,
+};

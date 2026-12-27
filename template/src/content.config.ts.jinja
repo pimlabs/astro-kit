@@ -1,0 +1,75 @@
+import { defineCollection } from 'astro:content';
+import { z } from 'astro/zod';
+import { glob } from 'astro/loaders';
+
+// An unquoted YAML date arrives as a Date, a quoted one as a string; both end up
+// as 'YYYY-MM-DD'. Dates parse as UTC midnight, so slicing the ISO string never
+// shifts the day.
+const day = z
+  .union([z.string(), z.date()])
+  .nullish()
+  .transform((value) => {
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    const text = value?.trim();
+    return text ? text : null;
+  });
+
+// The two legal documents, read by their routes. Entry ids are the file names:
+// `privacy` and `terms`. The extension in this glob must agree with `format`
+// on the same singletons in keystatic/groups/legal.ts, or the admin lists an
+// empty entry while the site keeps building off the old file, with no error.
+//
+// SCHEMA PERMISSIVE, READER STRICT. Every field is nullish because Keystatic
+// writes `null` for a cleared field, and a rule the admin can violate turns
+// one editor click into a failed deploy. What a value must be is decided where
+// it is used.
+const pages = defineCollection({
+  loader: glob({ pattern: '**/*.md', base: './src/content/pages' }),
+  schema: z.object({
+    title: z.string().nullish(),
+    lastUpdated: day,
+    // Absent or null reads as false.
+    draft: z.boolean().nullish(),
+  }),
+});
+
+[% if use_blog -%]
+// The blog. Pages never call getCollection() on these: they use the strict
+// readers in src/lib/articles.ts. The base and the extension here must match
+// `path` and `format` in keystatic/groups/blog.ts.
+const text = z
+  .string()
+  .nullish()
+  .transform((value) => value?.trim() ?? '');
+
+// The id is the file name as it is. The loader would otherwise lower its case and
+// drop its dots and accents, and a slug typed as `V1.2` in the admin would no
+// longer be the one that articles and links use.
+const generateId = ({ entry }: { entry: string }) => entry.replace(/\.\w+$/, '');
+
+const posts = defineCollection({
+  loader: glob({ pattern: '*.md', base: './src/content/posts', generateId }),
+  schema: z.object({
+    title: text,
+    status: text,
+    publishDate: day,
+    updatedDate: day,
+    category: text,
+    tags: z.array(z.string()).nullish(),
+    // A path below src/assets/images/, not image(): that one fails the build when the file is gone.
+    cover: text,
+    coverAlt: text,
+    seoTitle: text,
+    description: text,
+  }),
+});
+
+const categories = defineCollection({
+  loader: glob({ pattern: '*.json', base: './src/data/categories', generateId }),
+  schema: z.object({ name: text, intro: text, seoTitle: text, seoDescription: text }),
+});
+
+export const collections = { pages, posts, categories };
+[%- else -%]
+export const collections = { pages };
+[%- endif %]

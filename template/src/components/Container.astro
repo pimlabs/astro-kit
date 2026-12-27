@@ -1,0 +1,36 @@
+---
+/**
+ * The one place content width and horizontal padding are applied.
+ *
+ * - page  the site's content width (--container-page).
+ * - text  a reading column (--container-text). `max-w-prose` is Tailwind's own
+ *         (65ch) and cannot be overridden, hence `text`.
+ * - full  no max width and no padding: a full-bleed photo or band.
+ *
+ * A reading measure INSIDE a page-width band is a plain `max-w-text` div, so
+ * the text stays left-aligned with the header instead of centring in a
+ * narrower container.
+ */
+import type { HTMLAttributes } from 'astro/types';
+
+export type ContainerWidth = 'page' | 'text' | 'full';
+
+interface Props extends HTMLAttributes<'div'> {
+  width?: ContainerWidth;
+  /** Wrapper tag, defaults to `div`. */
+  as?: string;
+}
+
+const { width = 'page', as: Tag = 'div', class: className, ...rest } = Astro.props;
+
+const PAD = 'px-4 md:px-6';
+const WIDTH: Record<ContainerWidth, string> = {
+  full: 'w-full',
+  page: `max-w-page mx-auto ${PAD}`,
+  text: `max-w-text mx-auto ${PAD}`,
+};
+---
+
+<Tag class:list={[WIDTH[width], className]} {...rest}>
+  <slot />
+</Tag>

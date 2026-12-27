@@ -1,0 +1,32 @@
+// @ts-check
+// Keystatic always opens a list from A to Z. astro.config.mjs writes this order
+// into the admin bundle, and `newestArticlesFirst` in admin-article.ts sorts by it.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * The slugs of the articles on the site, newest first. It runs before Vite, so it
+ * reads the front matter itself.
+ *
+ * The list ships in the admin bundle, which anyone can download, so it names no
+ * draft, no archived article and none that is still to come. A date counts once
+ * its day has begun everywhere on earth: the time zone of the site is not known here.
+ *
+ * @param {string} [root]
+ * @returns {string[]}
+ */
+export function articleOrder(root = process.cwd()) {
+  const dir = join(root, 'src/content/posts');
+  if (!existsSync(dir)) return [];
+  const day = new Date(Date.now() - 12 * 3600 * 1000).toISOString().slice(0, 10);
+  return readdirSync(dir)
+    .filter((file) => file.endsWith('.md'))
+    .map((file) => {
+      const frontMatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(join(dir, file), 'utf8'))?.[1] ?? '';
+      const field = (/** @type {string} */ key) => new RegExp(`^${key}:\\s*["']?([^"'\\s]+)`, 'm').exec(frontMatter)?.[1] ?? '';
+      return { slug: file.slice(0, -3), published: field('status') === 'published', date: field('publishDate').slice(0, 10) };
+    })
+    .filter(({ published, date }) => published && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= day)
+    .sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug))
+    .map(({ slug }) => slug);
+}

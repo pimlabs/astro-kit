@@ -1,0 +1,53 @@
+---
+/**
+ * Everything <head> needs for search engines and social clients: title,
+ * description, canonical, robots, Open Graph, Twitter card and one JSON-LD
+ * graph.
+ *
+ * ZERO REQUIRED PROPS. The component resolves the current pathname against
+ * ROUTE_SEO, so <Layout> with no SEO props emits the right meta. Props are
+ * overrides. A noindex page emits no canonical and no og:url: the 404 page is
+ * served at every missing path, so any canonical it named would be a URL other
+ * than the one the visitor asked for.
+ */
+import { buildSchemaGraph, serializeJsonLd } from '../lib/schema';
+import { SITE_NAME, SITE_VERIFICATION, resolveSeo, type SeoInput } from '../lib/seo';
+import { OG_LOCALE } from '../lib/ui';
+
+export type Props = SeoInput;
+
+const input = Astro.props as SeoInput;
+const seo = resolveSeo(Astro.url.pathname, input, Astro.site);
+const jsonLd = serializeJsonLd(buildSchemaGraph(seo, input));
+---
+
+<title>{seo.title}</title>
+<meta name="description" content={seo.description} />
+{seo.indexable && <link rel="canonical" href={seo.canonical} />}
+<meta name="robots" content={seo.robots} />
+{SITE_VERIFICATION.map((tag) => <meta name={tag.name} content={tag.content} />)}
+
+<meta property="og:type" content={seo.ogType} />
+{seo.article?.published && <meta property="article:published_time" content={seo.article.published} />}
+{seo.article?.modified && <meta property="article:modified_time" content={seo.article.modified} />}
+{seo.article?.section && <meta property="article:section" content={seo.article.section} />}
+<meta property="og:site_name" content={SITE_NAME} />
+<meta property="og:locale" content={OG_LOCALE} />
+<meta property="og:title" content={seo.title} />
+<meta property="og:description" content={seo.description} />
+{seo.indexable && <meta property="og:url" content={seo.canonical} />}
+{seo.ogImage && <meta property="og:image" content={seo.ogImage} />}
+{seo.ogImage && seo.ogImageAlt && <meta property="og:image:alt" content={seo.ogImageAlt} />}
+{seo.ogImageWidth && <meta property="og:image:width" content={String(seo.ogImageWidth)} />}
+{seo.ogImageHeight && <meta property="og:image:height" content={String(seo.ogImageHeight)} />}
+
+<meta name="twitter:card" content={seo.ogImage ? 'summary_large_image' : 'summary'} />
+<meta name="twitter:title" content={seo.title} />
+<meta name="twitter:description" content={seo.description} />
+{seo.ogImage && <meta name="twitter:image" content={seo.ogImage} />}
+{seo.ogImage && seo.ogImageAlt && <meta name="twitter:image:alt" content={seo.ogImageAlt} />}
+
+{/* is:inline keeps the graph in this document rather than a bundled chunk;
+    set:html because the body is JSON, and serializeJsonLd has already escaped
+    whatever could close the element. */}
+<script type="application/ld+json" is:inline set:html={jsonLd} />

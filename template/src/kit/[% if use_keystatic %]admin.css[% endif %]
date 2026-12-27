@@ -1,0 +1,162 @@
+/*
+ * The look of the admin, on top of Keystatic's own. Loaded by
+ * src/pages/keystatic/[...params].astro only. Managed by astro-kit.
+ *
+ * Keystatic has no setting for this. The class names it generates change with
+ * every version, so nothing here uses one: only roles, the ids it gives a
+ * group of fields, and the variables of its theme, which also carry its dark
+ * mode. If an update changes those, the admin falls back to its plain look and
+ * keeps working.
+ */
+/* A section of a form, ours (admin-fields.ts) or a group of fields: a line above, a clear heading. */
+.admin-section,
+form [role='group'][aria-labelledby$='-label'] {
+  margin-top: 8px;
+  border-top: 1px solid var(--kui-color-border-neutral);
+  padding-top: 24px;
+}
+
+.admin-section h2,
+form [role='group'] > [id$='-label'] {
+  margin: 0;
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-heading-regular-size);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--kui-color-foreground-neutral-emphasis);
+  scroll-margin-top: 120px;
+  outline: none;
+}
+
+.admin-section p {
+  margin: 4px 0 0;
+  max-width: 70ch;
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-text-regular-size);
+  line-height: 1.5;
+  color: var(--kui-color-foreground-neutral-secondary);
+}
+
+/* The links above already end in a line. */
+form div:has(> .admin-links) + div > [role='group'] {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* A group inside a group (Card 1, Photo 1): a box, so it is clear what belongs together. */
+form [role='group'] [role='group'][aria-labelledby$='-label'] {
+  margin-top: 0;
+  border: 1px solid var(--kui-color-border-neutral);
+  border-radius: 8px;
+  padding: 20px;
+  background: var(--kui-color-background-canvas);
+}
+
+form [role='group'] [role='group'] > [id$='-label'] {
+  font-size: var(--kui-typography-text-medium-size);
+  font-weight: 600;
+}
+
+/* The links to the sections stay in view while the form scrolls, where the screen has room for it. */
+@media (min-width: 768px) {
+  form div:has(> .admin-links) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+}
+
+.admin-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 1px solid var(--kui-color-border-neutral);
+  padding: 12px 0;
+  background: var(--kui-color-background-surface);
+}
+
+.admin-links button {
+  min-height: 32px;
+  border: 1px solid var(--kui-color-border-neutral);
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: var(--kui-color-background-canvas);
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-text-small-size);
+  font-weight: 500;
+  color: var(--kui-color-foreground-neutral);
+  cursor: pointer;
+}
+
+.admin-links button:hover {
+  border-color: var(--kui-color-border-accent);
+  color: var(--kui-color-foreground-accent);
+}
+
+.admin-links button:focus-visible,
+.admin-note a:focus-visible {
+  outline: 2px solid var(--kui-color-alias-focus-ring);
+  outline-offset: 2px;
+}
+
+.admin-note {
+  margin: 6px 0 0;
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-text-small-size);
+  line-height: 1.5;
+  color: var(--kui-color-foreground-neutral-secondary);
+}
+
+.admin-note-over {
+  color: var(--kui-color-foreground-caution);
+}
+
+.admin-note a {
+  color: var(--kui-color-foreground-accent);
+}
+
+/* The length and the headings of an article, above its text. */
+.admin-outline,
+.admin-photo-note {
+  margin: 0;
+  border-bottom: 1px solid var(--kui-color-border-neutral);
+  padding: 10px 24px;
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-text-small-size);
+  color: var(--kui-color-foreground-neutral-secondary);
+}
+
+.admin-outline summary {
+  cursor: pointer;
+}
+
+.admin-outline ol {
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+  list-style: none;
+}
+
+.admin-outline li:is([data-level='3'], [data-level='4']) {
+  padding-inline-start: 16px;
+}
+
+.admin-outline li[data-level='4'] {
+  padding-inline-start: 32px;
+}
+
+.admin-outline button {
+  border: 0;
+  padding: 4px 0;
+  background: none;
+  font: inherit;
+  color: var(--kui-color-foreground-accent);
+  text-align: start;
+  cursor: pointer;
+}
+
+.admin-outline button:hover {
+  text-decoration: underline;
+}

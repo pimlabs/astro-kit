@@ -1,0 +1,95 @@
+# Response headers for [[ site_name ]] on Workers Static Assets. Cloudflare
+# parses this file and never serves it, so it does not become a public URL in
+# dist/. It lives in public/ so Astro copies it into dist/; CI asserts it did.
+#
+# Managed by astro-kit. This site's own rules go in the section at the END of
+# the file, so a kit update never touches the lines they sit on.
+#
+# Every matching rule CONTRIBUTES: rules are concatenated, never overridden.
+# The site-wide block is written once and the specific blocks only add to it.
+#
+# Limits: 100 rules, 2,000 characters a line.
+
+# ---------------------------------------------------------------------------
+# Every response.
+#
+# NEVER PUT Cache-Control HERE. Matching rules are CONCATENATED, and this was
+# measured rather than assumed: a Cache-Control in this block made /_astro/*
+# answer with
+#
+#   Cache-Control: public, max-age=0, ..., public, max-age=31536000, immutable
+#
+# A browser reads the FIRST max-age it finds, so every fingerprinted asset
+# silently dropped from a year of caching to zero. Nothing errors and the page
+# looks fine; the site just re-downloads its CSS, JS and fonts on every visit.
+#
+# HTML needs no Cache-Control rule at all. Workers partitions its asset cache
+# by version, so a deploy already starts cold, and the default HTML response
+# is `public, max-age=0, must-revalidate`.
+#
+# frame-ancestors 'none' and X-Frame-Options: DENY are one clickjacking
+# defence for current and older browsers. Keep both.
+# ---------------------------------------------------------------------------
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: upgrade-insecure-requests; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+# ---------------------------------------------------------------------------
+# Astro's fingerprinted build output. The filename changes whenever the
+# contents change, so a year of immutable caching can never serve a stale
+# file. This is where the CSS, the JS islands, the self-hosted fonts and
+# every <Image> derivative live, which is nearly all of the page weight.
+# ---------------------------------------------------------------------------
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+[%- if public_cache_paths %]
+
+# ---------------------------------------------------------------------------
+# Hand-placed files under public/. NOT fingerprinted: the URL stays the same
+# when the file behind it is replaced, so a year of `immutable` would strand
+# a replaced favicon or share image in every browser already holding one.
+# One day, revalidated after that; Cloudflare's edge absorbs the traffic.
+# Each path is its own block, never a line inside /* above.
+# (public_cache_paths in .astro-kit.yml)
+# ---------------------------------------------------------------------------
+[%- for path in public_cache_paths %]
+[[ path ]]
+  Cache-Control: public, max-age=86400
+[%- endfor %]
+[%- endif %]
+[%- if use_keystatic %]
+
+# ---------------------------------------------------------------------------
+# The Keystatic admin stays out of search results. robots.txt carries the
+# Disallow; this header is the half that actually keeps it unindexed.
+# ---------------------------------------------------------------------------
+/keystatic/*
+  X-Robots-Tag: noindex, nofollow
+[%- endif %]
+
+# ---------------------------------------------------------------------------
+# Every workers.dev hostname: production's own <name>.<subdomain>.workers.dev
+# and every per-branch preview URL alike.
+#
+# LOAD-BEARING. Cloudflare Pages adds X-Robots-Tag: noindex to preview
+# deployments automatically; Workers does not, and this pattern is the
+# workaround Cloudflare's own _headers documentation gives for it. Without it
+# every preview is a full crawlable duplicate of the site competing with the
+# canonical host.
+#
+# The pattern matches a two-label subdomain of workers.dev and therefore
+# cannot match the production hostname. CI greps for the pattern line below
+# followed by this header, so do not reword either. Verify after the first deploy:
+#   curl -sI https://<preview>.workers.dev/ | grep -i x-robots-tag   # expect noindex
+#   curl -sI https://[[ site_host or '<canonical host>' ]]/ | grep -i x-robots-tag   # expect none
+# ---------------------------------------------------------------------------
+https://:version.:subdomain.workers.dev/*
+  X-Robots-Tag: noindex
+
+# ===========================================================================
+# SITE-SPECIFIC RULES BELOW THIS LINE. astro-kit never writes past it.
+# A Cache-Control added here still goes in its own path block, never in /*.
+# ===========================================================================

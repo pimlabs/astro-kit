@@ -1,0 +1,67 @@
+[%- set react_on = use_keystatic or use_web3forms -%]
+[%- set deps = [
+  { n: '@astrojs/react', v: '7.1.11', on: react_on },
+  { n: '@astrojs/sitemap', v: '3.7.8', on: true },
+  { n: '@iconify-json/lucide', v: '1.2.124', on: true },
+  { n: '@iconify-json/simple-icons', v: '1.2.93', on: true },
+  { n: '@keystatic/astro', v: '6.0.0', on: use_keystatic },
+  { n: '@keystatic/core', v: '0.6.10', on: use_keystatic },
+  { n: 'astro', v: '7.5.3', on: true },
+  { n: 'astro-icon', v: '1.2.0', on: true },
+  { n: 'astro-og-canvas', v: '0.13.3', on: true },
+  { n: 'react', v: '19.2.8', on: react_on },
+  { n: 'react-dom', v: '19.2.8', on: react_on }
+] -%]
+{
+  "name": [[ worker_name | dump ]],
+  "type": "module",
+  "version": "0.0.1",
+  "private": true,
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "preview:worker": "astro build && wrangler dev",
+    "check": "astro check && bun scripts/check.mjs",
+    "check:design": "bun scripts/check-design.mjs",
+[%- if use_keystatic %]
+    "check:data": "bun scripts/check-keystatic-data.mjs",
+[%- endif %]
+[%- if use_analytics %]
+    "check:events": "bun scripts/check-analytics-events.mjs",
+[%- endif %]
+[%- if intake != 'none' %]
+    "check:spec": "bun scripts/check-spec.mjs",
+[%- endif %]
+[%- if intake == 'rebuild' %]
+    "check:parity": "bun scripts/check-parity.mjs",
+[%- endif %]
+[%- if intake == 'new' %]
+    "gate": "bun scripts/check-spec.mjs --dist",
+[%- elif intake == 'rebuild' %]
+    "gate": "f() { s=0; bun scripts/check-spec.mjs --dist \"$@\" || s=1; bun scripts/check-parity.mjs --dist \"$@\" || s=1; return $s; }; f",
+[%- endif %]
+    "check:dist": "bun scripts/check.mjs --dist",
+    "audit:deps": "bun audit --audit-level=high",
+    "test": "bun test",
+    "doctor": "bun scripts/doctor.mjs",
+    "deploy:dry": "wrangler deploy --dry-run",
+    "astro": "astro"
+  },
+  "dependencies": {
+[%- for d in deps | selectattr('on') %]
+    "[[ d.n ]]": "[[ d.v ]]"[% if not loop.last %],[% endif %]
+[%- endfor %]
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@tailwindcss/vite": "4.3.2",
+    "@types/bun": "1.4.2",
+    "tailwindcss": "4.3.2",
+    "typescript": "6.0.3",
+    "wrangler": "4.177.0"
+  }
+}

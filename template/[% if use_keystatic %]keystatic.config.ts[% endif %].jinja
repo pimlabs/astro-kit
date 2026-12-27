@@ -1,0 +1,71 @@
+import { config } from '@keystatic/core';
+[%- if use_blog %]
+import { blogCollections } from './keystatic/groups/blog';
+[%- endif %]
+import { contactSingletons } from './keystatic/groups/contact';
+import { legalSingletons } from './keystatic/groups/legal';
+import { settingsSingletons } from './keystatic/groups/settings';
+
+/**
+ * Keystatic admin schema. This file only does storage, cloud, navigation and
+ * composition. Field definitions live under keystatic/, one module per
+ * ui.navigation group; rules for editing them are in .claude/rules/keystatic.md.
+ *
+ * Three couplings to keep in mind:
+ *  1. FILE EXTENSION. A singleton's or collection's `format` must agree with
+ *     how src/content.config.ts (or the plain JSON import) reads the same
+ *     data, or the admin lists zero entries with no error anywhere.
+ *  2. IMAGE PATHS. `publicPath` must be the tail of `directory` below the
+ *     folder the site reader resolves images against, or a save silently
+ *     drops the field. Photo fields use `photo()` from src/kit/photo-field.ts,
+ *     which shrinks a heavy photo before it is saved.
+ *  3. ZOD NULLABILITY. Keep the schema permissive here and the reader strict;
+ *     a Zod rule the admin can violate turns one editor click into a failed
+ *     deploy with no developer present.
+ */
+
+// `local` in dev (files written straight to disk through the dev-only API
+// route), `cloud` in the build. `import.meta.env.DEV` is Vite's flag, inlined
+// at build time; under bun it is undefined, which is fine because the data
+// check only reads.
+//
+// The project id is `<team>/<project>` from the Keystatic Cloud dashboard. It
+// is read in the browser, inside the admin bundle, so the variable has to be
+// PUBLIC_ whatever prefix the other variables use. Empty is harmless until
+// somebody opens the admin on the deployed site, which then cannot sign in.
+//
+// `branchPrefix` must stay `content/`: deploy.yml previews exactly those
+// branches, so a branch made in the admin gets its own preview URL. Saves on
+// main still deploy to production.
+export default config({
+  storage: import.meta.env.DEV ? { kind: 'local' } : { kind: 'cloud', branchPrefix: 'content/' },
+
+  // Declared unconditionally: a ternary would make the whole config type a
+  // union and every field below would need re-narrowing.
+  cloud: { project: import.meta.env.PUBLIC_KEYSTATIC_CLOUD_PROJECT || '' },
+
+  ui: {
+    brand: { name: [[ site_name | dump ]] },
+    // Every singleton and collection key must appear here or it is
+    // unreachable in the sidebar. A key missing from navigation still gets a
+    // working admin route, so the symptom is "the feature was never built".
+    //
+    // Grouped by what an editor comes to change, in the kit's order: Content,
+    // People, Media, Pages, Site-wide (.claude/rules/keystatic.md).
+    navigation: {
+[%- if use_blog %]
+      Content: ['posts', 'categories', 'tags'],
+[%- endif %]
+      Pages: ['contactPage', 'privacy', 'terms'],
+      'Site-wide': ['siteSettings', 'header'[% if use_whatsapp %], 'whatsapp'[% endif %][% if use_analytics %], 'analytics'[% endif %]],
+    },
+  },
+
+  collections: [% if use_blog %]blogCollections[% else %]{}[% endif %],
+
+  singletons: {
+    ...contactSingletons,
+    ...legalSingletons,
+    ...settingsSingletons,
+  },
+});

@@ -1,0 +1,15 @@
+---
+status: draft
+approvedBy: ""
+approvedOn: ""
+source: []
+seo:
+  title: ""
+  description: ""
+---
+
+<!-- Route: /blog/. The articles are not here: each has its own status in the admin. -->
+
+## heading
+
+<!-- the heading of the list; it is also the name of the blog in the menu -->

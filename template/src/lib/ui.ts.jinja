@@ -1,0 +1,193 @@
+// Language constants and every default UI string, rendered in one language by
+// astro-kit. Imports nothing, so tests, the OG route and client islands can
+// all read it. Placeholder instructions stay English whatever the language:
+// they are addressed to the builder, not the visitor.
+
+export const LANG: 'en' | 'id' = [[ language | dump ]];
+export const OG_LOCALE: 'en_US' | 'id_ID' = [% if language == 'id' %]'id_ID'[% else %]'en_US'[% endif %];
+export const DATE_LOCALE: 'en-GB' | 'id-ID' = [% if language == 'id' %]'id-ID'[% else %]'en-GB'[% endif %];
+
+[% if use_blog -%]
+/**
+ * Where a publish date begins. The daily rebuild calls a date due at midnight UTC,
+ * so an article dated today is out by then in any zone from UTC eastwards. West
+ * of UTC it waits for the next build.
+ */
+export const TIME_ZONE = [% if language == 'id' %]'Asia/Jakarta'[% else %]'UTC'[% endif %];
+
+[% endif -%]
+/** Long-month date from an ISO `YYYY-MM-DD`, read as UTC so it never shifts a day. */
+export function formatDate(iso: string): string {
+  const date = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString(DATE_LOCALE, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+export const UI = {
+[%- if language == 'id' %]
+  skipLink: 'Lewati ke konten utama',
+  breadcrumbs: 'Jejak navigasi',
+  nav: {
+    home: 'Beranda',
+    contact: 'Kontak',
+    privacy: 'Kebijakan Privasi',
+    terms: 'Syarat dan Ketentuan',
+    menu: 'Menu',
+  },
+  header: { cta: 'Hubungi Kami' },
+[%- if use_blog %]
+  blog: {
+    title: 'Blog',
+    description: 'Semua artikel di blog kami, dari yang terbaru.',
+    categoryDescription: (name: string) => `Semua artikel tentang ${name}.`,
+    categories: 'Kategori',
+    all: 'Semua',
+    empty: 'Belum ada artikel.',
+    published: 'Terbit',
+    updated: 'Diperbarui',
+    minutes: (count: number) => `${count} menit baca`,
+    related: 'Artikel lainnya',
+    pages: 'Halaman daftar artikel',
+    page: (number: number) => `Halaman ${number}`,
+    newer: 'Lebih baru',
+    older: 'Lebih lama',
+  },
+[%- endif %]
+  footer: {
+    contact: 'Kontak',
+    follow: 'Ikuti Kami',
+    legal: 'Legal',
+    rights: 'Hak cipta dilindungi undang-undang.',
+  },
+  notFound: {
+    title: 'Halaman tidak ditemukan',
+    heading: 'Halaman tidak ditemukan',
+    body: 'Alamat yang Anda buka tidak ada atau sudah dipindahkan.',
+    cta: 'Kembali ke beranda',
+  },
+  legal: {
+    lastUpdated: 'Terakhir diperbarui',
+    draftNotice: 'Dokumen ini masih berupa draf dan belum berlaku.',
+    privacyDescription: 'Data pengunjung yang dikumpulkan situs ini dan cara data itu dipakai.',
+    termsDescription: 'Ketentuan yang berlaku saat Anda memakai situs ini.',
+    backHome: 'Kembali ke beranda',
+  },
+  contact: {
+    title: 'Kontak',
+    heading: 'Hubungi kami',
+    description: 'Cara menghubungi kami.',
+    email: 'Email',
+    phone: 'Telepon',
+    address: 'Alamat',
+    formHeading: 'Kirim pesan',
+  },
+[%- if use_whatsapp %]
+  whatsapp: { label: 'Chat via WhatsApp', choose: 'Pilih tujuan pesan' },
+[%- endif %]
+  form: {
+    name: 'Nama',
+    email: 'Email',
+    message: 'Pesan',
+    submit: 'Kirim pesan',
+    sending: 'Mengirim...',
+    success: 'Terima kasih. Pesan Anda sudah terkirim.',
+    error: 'Pesan belum terkirim. Silakan coba lagi.',
+    required: 'Wajib diisi.',
+    invalidEmail: 'Masukkan alamat email yang valid.',
+    unavailable: 'Formulir belum aktif. Silakan hubungi kami lewat email.',
+    honeypot: 'Kosongkan kolom ini.',
+  },
+  consent: {
+    message: 'Kami memakai cookie analitik untuk memahami cara situs ini dipakai. Anda boleh menolaknya, dan situs tetap berfungsi seperti biasa.',
+    privacyLink: 'Kebijakan Privasi',
+    reject: 'Tolak',
+    accept: 'Terima',
+    reopen: 'Pengaturan cookie',
+  },
+[%- else %]
+  skipLink: 'Skip to main content',
+  breadcrumbs: 'Breadcrumb',
+  nav: {
+    home: 'Home',
+    contact: 'Contact',
+    privacy: 'Privacy Policy',
+    terms: 'Terms and Conditions',
+    menu: 'Menu',
+  },
+  header: { cta: 'Contact us' },
+[%- if use_blog %]
+  blog: {
+    title: 'Blog',
+    description: 'Every article on our blog, newest first.',
+    categoryDescription: (name: string) => `Every article about ${name}.`,
+    categories: 'Categories',
+    all: 'All',
+    empty: 'No articles yet.',
+    published: 'Published',
+    updated: 'Updated',
+    minutes: (count: number) => `${count} min read`,
+    related: 'More articles',
+    pages: 'Pages of the article list',
+    page: (number: number) => `Page ${number}`,
+    newer: 'Newer',
+    older: 'Older',
+  },
+[%- endif %]
+  footer: {
+    contact: 'Contact',
+    follow: 'Follow us',
+    legal: 'Legal',
+    rights: 'All rights reserved.',
+  },
+  notFound: {
+    title: 'Page not found',
+    heading: 'Page not found',
+    body: 'The address you opened does not exist or has moved.',
+    cta: 'Back to the home page',
+  },
+  legal: {
+    lastUpdated: 'Last updated',
+    draftNotice: 'This document is a draft and is not in effect yet.',
+    privacyDescription: 'What visitor data this site collects and how it is used.',
+    termsDescription: 'The terms that apply when you use this site.',
+    backHome: 'Back to the home page',
+  },
+  contact: {
+    title: 'Contact',
+    heading: 'Get in touch',
+    description: 'How to get in touch with us.',
+    email: 'Email',
+    phone: 'Phone',
+    address: 'Address',
+    formHeading: 'Send a message',
+  },
+[%- if use_whatsapp %]
+  whatsapp: { label: 'Chat on WhatsApp', choose: 'Choose who to message' },
+[%- endif %]
+  form: {
+    name: 'Name',
+    email: 'Email',
+    message: 'Message',
+    submit: 'Send message',
+    sending: 'Sending...',
+    success: 'Thank you. Your message has been sent.',
+    error: 'The message could not be sent. Please try again.',
+    required: 'This field is required.',
+    invalidEmail: 'Enter a valid email address.',
+    unavailable: 'The form is not active yet. Please contact us by email.',
+    honeypot: 'Leave this field empty.',
+  },
+  consent: {
+    message: 'We use analytics cookies to understand how this site is used. You can decline, and the site works the same.',
+    privacyLink: 'Privacy Policy',
+    reject: 'Decline',
+    accept: 'Accept',
+    reopen: 'Cookie settings',
+  },
+[%- endif %]
+};

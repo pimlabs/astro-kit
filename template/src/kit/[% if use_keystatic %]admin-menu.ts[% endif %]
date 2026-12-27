@@ -1,0 +1,28 @@
+// The icons of the admin menu. Keystatic has no setting for them, so the admin
+// page prints this as a style that finds an item by the address it links to. If
+// an update of Keystatic changes the menu, the icons vanish and it keeps working.
+//
+// Which item gets which icon is the site's own, in keystatic/menu-icons.ts. A
+// site without that file has a menu without icons.
+
+/** The part of an Iconify set, such as `icons` of `@iconify-json/lucide`, that this reads. */
+interface IconSet {
+  icons: Record<string, { body: string }>;
+  aliases?: Record<string, { parent: string }>;
+}
+
+// An item with no icon of its own keeps the space of one, so the names line up.
+const LAYOUT = `nav li > a:is([href*="/collection/"],[href*="/singleton/"]) > div{display:flex;align-items:center;gap:10px}
+nav li > a:is([href*="/collection/"],[href*="/singleton/"]) > div::before{content:"";flex:none;width:16px;height:16px;background:currentColor;mask:var(--menu-icon,linear-gradient(transparent,transparent)) center/contain no-repeat}`;
+
+/** `names` has an icon for each collection and singleton key. A name the set does not have stops the build. */
+export function menuIconStyle(set: IconSet, names: Record<string, string>): string {
+  const items = Object.entries(names).map(([key, name]) => {
+    // A set keeps an old name as an alias of the new one.
+    const body = (set.icons[name] ?? set.icons[set.aliases?.[name]?.parent ?? ''])?.body;
+    if (!body) throw new Error(`keystatic/menu-icons.ts: the icon set has no "${name}", chosen for "${key}".`);
+    const svg = encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${body}</svg>`);
+    return `nav a:is([href$="/collection/${key}"],[href$="/singleton/${key}"]){--menu-icon:url("data:image/svg+xml,${svg}")}`;
+  });
+  return [LAYOUT, ...items].join('\n');
+}

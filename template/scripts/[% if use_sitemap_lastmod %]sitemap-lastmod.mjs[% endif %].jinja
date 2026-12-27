@@ -1,0 +1,137 @@
+/**
+ * Per-URL `lastmod` for the sitemap, read from git or from the content itself.
+ * Managed by astro-kit; the route map is `lastmod_routes` in .astro-kit.yml.
+ *
+ * ONLY ROUTES BACKED BY EXACTLY ONE CONTENT FILE GET A DATE. For those, "when
+ * did this file last change" IS "when did this page last change", so the value
+ * is true rather than merely present. A route that assembles its copy from
+ * several files gets NO `lastmod`: any date short of a full import-graph walk
+ * would be confidently wrong, and Google ignores `lastmod` it finds
+ * unreliable, so one wrong date teaches it to distrust the right ones. The
+ * sitemap spec makes the field optional per URL.
+ *
+ * THE PAGE COMPONENT IS DELIBERATELY NOT MAPPED. A restyle of a page file
+ * changes its markup without changing a word it says, and `lastmod` reports
+ * the content date, not the template date.
+ *
+ * A ROUTE WITH `date` READS ITS FRONT MATTER INSTEAD OF GIT. The newest commit
+ * of a migrated article is the migration, so git would date every old article
+ * to that one day. `date` names the fields that hold the real dates; the newest
+ * one that is not in the future counts, and a file with none of them gets no
+ * `lastmod`, never git's.
+ *
+ * FALLS SILENT RATHER THAN GUESSING. No git, a shallow clone, or a path git
+ * has never seen yields no date and the URL ships without the field. That is
+ * why .github/workflows/deploy.yml checks out with `fetch-depth: 0`: in a
+ * depth-1 clone every file looks as though it was created by the single
+ * fetched commit, which would produce a set of plausible and identical lies.
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+
+/**
+ * `route` is a regex on the pathname (trailing slash included), `file` a
+ * repo-relative path where $1, $2 ... take the route's capture groups. `date`,
+ * when given, is a front matter field of that file or a list of them.
+ */
+const ROUTES = [[ lastmod_routes | tojson ]].map(({ route, file, date }) => ({ re: new RegExp(route), file, date: [date ?? []].flat() }));
+
+/**
+ * path -> ISO date of the newest commit touching it.
+ *
+ * Built from ONE `git log` walk rather than one `git log` per file: the log is
+ * newest-first, so the first time a path appears is its most recent change and
+ * every later appearance can be skipped. `@@@` prefixes the date lines because
+ * no path in this repository can start with it.
+ */
+function buildCommitDateMap() {
+  const map = new Map();
+  let log;
+  try {
+    log = execFileSync('git', ['log', '--format=@@@%cI', '--name-only', '--no-renames'], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return map;
+  }
+
+  let current = null;
+  for (const line of log.split('\n')) {
+    if (line.startsWith('@@@')) {
+      current = line.slice(3);
+    } else if (line && current && !map.has(line)) {
+      map.set(line, current);
+    }
+  }
+  return map;
+}
+
+let commitDates = null;
+
+/** Newest commit date across the given repo-relative paths, or null. */
+function newestDate(paths) {
+  commitDates ??= buildCommitDateMap();
+  let newest = null;
+  for (const path of paths) {
+    if (!existsSync(path)) continue;
+    const date = commitDates.get(path);
+    if (date && (!newest || date > newest)) newest = date;
+  }
+  return newest;
+}
+
+/**
+ * The newest of the named front matter dates, or null. A time counts only with
+ * its zone; without one the day alone is certain.
+ */
+function frontMatterDate(path, fields) {
+  if (!existsSync(path)) return null;
+  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(path, 'utf8'))?.[1] ?? '';
+  let newest = null;
+  for (const line of block.split(/\r?\n/)) {
+    const [, key, day, time = ''] = /^([\w-]+):\s*["']?(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})))?/.exec(line) ?? [];
+    if (!fields.includes(key)) continue;
+    const midnight = new Date(`${day}T00:00:00Z`);
+    // JavaScript rolls 2026-02-30 over to March instead of refusing it.
+    if (Number.isNaN(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) continue;
+    const exact = time && !Number.isNaN(Date.parse(`${day}T${time}`));
+    const date = exact ? `${day}T${time}` : day;
+    // A day has begun somewhere on earth up to 14 hours before it does in UTC.
+    if (Date.parse(date) > Date.now() + (exact ? 0 : 14 * 3600 * 1000)) continue;
+    if (!newest || Date.parse(date) > Date.parse(newest)) newest = date;
+  }
+  return newest;
+}
+
+/** A URL writes `é` as %C3%A9, and the file on disk does not. */
+function decoded(pathname) {
+  try {
+    return decodeURI(pathname);
+  } catch {
+    return pathname;
+  }
+}
+
+/** The content file behind a route, for the routes that have exactly one. */
+export function contentFileForRoute(pathname) {
+  for (const { re, file } of ROUTES) {
+    if (re.test(pathname)) return [pathname.replace(re, file)];
+  }
+  return null;
+}
+
+/**
+ * `serialize` hook for @astrojs/sitemap. Returns the item unchanged when the
+ * route has no single content file or that file has no date.
+ */
+export function withLastmod(item) {
+  const pathname = decoded(new URL(item.url).pathname);
+  const files = contentFileForRoute(pathname);
+  if (!files) return item;
+
+  const { date } = ROUTES.find(({ re }) => re.test(pathname));
+  const lastmod = date.length > 0 ? frontMatterDate(files[0], date) : newestDate(files);
+  return lastmod ? { ...item, lastmod } : item;
+}

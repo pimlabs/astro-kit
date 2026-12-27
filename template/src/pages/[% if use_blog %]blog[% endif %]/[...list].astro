@@ -1,0 +1,104 @@
+---
+/** /blog/, its categories, and the further pages of each. */
+import ArticleCard from '../../components/ArticleCard.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import Section from '../../components/Section.astro';
+import Layout from '../../layouts/Layout.astro';
+import { BLOG_PATH, blogSeo, getCategories, getLists, listPath, type ArticleList } from '../../lib/articles';
+import { UI } from '../../lib/ui';
+
+export async function getStaticPaths() {
+  return (await getLists()).map((list) => ({
+    params: { list: listPath(list.path, list.number).slice(BLOG_PATH.length, -1) || undefined },
+    props: list,
+  }));
+}
+
+const { category, path, number, total, items } = Astro.props as ArticleList;
+const categories = await getCategories();
+const heading = category?.name ?? UI.blog.title;
+const crumbs = [
+  { label: UI.nav.home, href: '/' },
+  { label: UI.blog.title, href: BLOG_PATH },
+  ...(category ? [{ label: category.name, href: category.path }] : []),
+  ...(number > 1 ? [{ label: UI.blog.page(number), href: listPath(path, number) }] : []),
+];
+const topics = [{ name: UI.blog.all, path: BLOG_PATH }, ...categories];
+---
+
+<Layout {...await blogSeo(listPath(path, number))} crumbs={crumbs}>
+  <Section id="blog" aria-labelledby="blog-heading">
+    <Breadcrumbs items={crumbs} />
+    <h1 id="blog-heading" class="mt-4 text-display">{heading}</h1>
+    {category?.intro && number === 1 && <p class="mt-6 max-w-text text-lead text-muted">{category.intro}</p>}
+
+    {
+      categories.length > 0 && (
+        <nav aria-label={UI.blog.categories} class="mt-8">
+          <ul class="flex flex-wrap gap-x-5 gap-y-3 text-body">
+            {topics.map((topic) => (
+              <li>
+                <a
+                  href={topic.path}
+                  aria-current={topic.path === path ? 'page' : undefined}
+                  class="focus-ring text-accent underline-offset-4 hover:underline aria-[current]:font-semibold aria-[current]:text-foreground"
+                >
+                  {topic.name}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )
+    }
+
+    {
+      items.length > 0 ? (
+        <ul class="mt-10 grid gap-6 md:grid-cols-3">
+          {items.map((article) => (
+            <li>
+              <ArticleCard article={article} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="mt-10 text-body text-muted">{UI.blog.empty}</p>
+      )
+    }
+
+    {
+      total > 1 && (
+        <nav aria-label={UI.blog.pages} class="mt-10">
+          <ul class="flex flex-wrap items-center gap-5 text-body">
+            {number > 1 && (
+              <li>
+                <a href={listPath(path, number - 1)} rel="prev" class="focus-ring text-accent underline-offset-4 hover:underline">
+                  {UI.blog.newer}
+                </a>
+              </li>
+            )}
+            {Array.from({ length: total }, (_, index) => index + 1).map((page) => (
+              <li>
+                <a
+                  href={listPath(path, page)}
+                  aria-label={UI.blog.page(page)}
+                  aria-current={page === number ? 'page' : undefined}
+                  class="focus-ring text-accent underline-offset-4 hover:underline aria-[current]:font-semibold aria-[current]:text-foreground"
+                >
+                  {page}
+                </a>
+              </li>
+            ))}
+            {number < total && (
+              <li>
+                <a href={listPath(path, number + 1)} rel="next" class="focus-ring text-accent underline-offset-4 hover:underline">
+                  {UI.blog.older}
+                </a>
+              </li>
+            )}
+          </ul>
+        </nav>
+      )
+    }
+  </Section>
+</Layout>

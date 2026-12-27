@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(bun install:*)",
+      "Bash(bun add:*)",
+      "Bash(bun remove:*)",
+      "Bash(bun pm:*)",
+      "Bash(bun run:*)",
+      "Bash(bun test:*)",
+      "Bash(bun scripts/*)",
+      "Bash(bun --version)",
+      "Bash(bunx --bun astro:*)",
+      "Bash(bunx astro:*)",
+      "Bash(bunx wrangler dev:*)",
+      "Bash(bunx wrangler deploy --dry-run:*)",
+      "Bash(curl * http://localhost*)",
+      "Bash(curl * http://127.0.0.1*)",
+      "Bash(curl http://localhost*)",
+      "Bash(curl http://127.0.0.1*)",
+      "Bash(pkill -f wrangler*)",
+      "Bash(pkill -f astro*)",
+      "Bash(lsof -i*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git remote:*)",
+      "Bash(git add:*)",
+      "Bash(git rm:*)",
+      "Bash(git mv:*)",
+      "Bash(git commit:*)",
+      "Bash(git fetch:*)",
+      "Bash(git checkout:*)",
+      "Bash(git switch:*)",
+      "Bash(git branch:*)",
+      "Bash(git merge:*)",
+      "Bash(git restore:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr checks:*)",
+      "WebFetch(domain:docs.astro.build)",
+      "WebFetch(domain:developers.cloudflare.com)",
+      "WebFetch(domain:tailwindcss.com)",
+      "WebFetch(domain:docs.web3forms.com)",
+      "WebFetch(domain:keystatic.com)"
+    ],
+    "deny": [
+      "Bash(wrangler login:*)",
+      "Bash(bunx wrangler login:*)",
+      "Bash(wrangler whoami:*)",
+      "Bash(bunx wrangler whoami:*)",
+      "Bash(*wrangler versions upload*)",
+      "Bash(*wrangler versions deploy*)",
+      "Bash(*wrangler secret*)",
+      "Bash(*wrangler pages deploy*)",
+      "Bash(*wrangler rollback*)",
+      "Bash(*wrangler delete*)",
+      "Bash(*wrangler deployments*)",
+      "Bash(bun run deploy)",
+      "Bash(*wrangler deploy)",
+      "Bash(*wrangler deploy --env*)",
+      "Bash(*wrangler deploy --name*)",
+      "Bash(*wrangler deploy --config*)",
+      "Bash(*wrangler deploy -c *)",
+      "Bash(*wrangler deploy -e *)",
+      "Bash(*wrangler deploy --minify*)",
+      "Bash(*wrangler deploy --var*)",
+      "Bash(*wrangler deploy --route*)",
+      "Bash(gh secret:*)",
+      "Bash(gh variable:*)",
+      "Bash(gh repo create:*)",
+      "Bash(gh repo edit:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push *--force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push *+*)",
+      "Bash(git push *main*)",
+      "Bash(git push --mirror*)",
+      "Bash(git push --all*)",
+      "Bash(git push --delete*)",
+      "Bash(git push * --delete*)",
+      "Bash(git reset --hard*)",
+      "Bash(rm -rf:*)"
+    ]
+  },
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  }[%- if use_claude_cloud %],
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/claude-cloud-setup.sh\""
+          }
+        ]
+      }
+    ]
+  }
+[%- endif %]
+}

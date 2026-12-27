@@ -1,0 +1,89 @@
+---
+/**
+ * The floating WhatsApp button. Layout renders it after the footer. It renders
+ * nothing while the switch is off or no contact has a usable number.
+ *
+ * One contact, or a page that names its own, gets a plain link. Otherwise the
+ * button opens a list of contacts. The list is a native popover: Escape, a
+ * click outside and the expanded state come from the browser, with no script.
+ *
+ * It sits below the consent banner on purpose (z-40 under z-50), so a visitor
+ * answers the banner first.
+ */
+import { Icon } from 'astro-icon/components';
+import Button from './Button.astro';
+import { UI } from '../lib/ui';
+import { WHATSAPP } from '../lib/whatsapp';
+import { directContact, whatsAppHref } from '../lib/whatsapp-link';
+
+interface Props {
+  /** The id of the contact this page belongs to. */
+  contact?: string;
+}
+
+const { contact: id } = Astro.props;
+const { enabled, label, message, contacts } = WHATSAPP;
+const direct = directContact(contacts, id);
+const show = enabled && contacts.length > 0;
+if (show && id !== undefined && !direct) {
+  console.warn(`[whatsapp] ${Astro.url.pathname}: no single contact with id "${id}", so the button lists every contact.`);
+}
+const position = 'fixed bottom-4 right-4 z-40 gap-2 print:hidden';
+---
+
+{
+  show && (
+    <>
+      {/* Room at the end of the page, so the button never covers the footer's last line. */}
+      <div class="h-20 bg-surface print:hidden" aria-hidden="true" />
+      {direct ? (
+        <Button
+          href={whatsAppHref(direct.number, message)}
+          rel="noopener"
+          class={position}
+          data-track="whatsapp_click"
+          data-track-placement="floating"
+          data-track-contact={direct.id}
+        >
+          <Icon name="simple-icons:whatsapp" class="size-6" aria-hidden="true" />
+          <span class="sr-only sm:not-sr-only">{label}</span>
+        </Button>
+      ) : (
+        <>
+          <Button popovertarget="whatsapp-contacts" class={position}>
+            <Icon name="simple-icons:whatsapp" class="size-6" aria-hidden="true" />
+            <span class="sr-only sm:not-sr-only">{label}</span>
+          </Button>
+          {/* No display utility here: it would override the closed popover's display: none. */}
+          <div
+            id="whatsapp-contacts"
+            popover
+            role="group"
+            aria-labelledby="whatsapp-contacts-title"
+            class="fixed inset-auto bottom-20 right-4 ml-4 max-h-3/4 min-w-40 max-w-text overflow-y-auto rounded-control border border-border bg-background p-4 text-foreground"
+          >
+            <p id="whatsapp-contacts-title" class="text-small text-muted">
+              {UI.whatsapp.choose}
+            </p>
+            <ul class="mt-2">
+              {contacts.map((contact) => (
+                <li>
+                  <a
+                    href={whatsAppHref(contact.number, message)}
+                    rel="noopener"
+                    data-track="whatsapp_click"
+                    data-track-placement="floating"
+                    data-track-contact={contact.id}
+                    class="focus-ring block py-3 text-body text-foreground underline underline-offset-4"
+                  >
+                    {contact.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
+    </>
+  )
+}

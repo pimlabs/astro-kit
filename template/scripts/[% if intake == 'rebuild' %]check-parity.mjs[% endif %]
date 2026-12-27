@@ -1,0 +1,331 @@
+#!/usr/bin/env bun
+// The parity gate of a rebuild: no URL the live site had is lost, and no
+// audited feature or head tag is dropped silently. Managed by astro-kit; fix the cause of a
+// finding, never the gate, and never write a redirect only to turn a line green.
+//
+//   bun scripts/check-parity.mjs                    audit/, url-map.md and _redirects, before the build
+//   bun scripts/check-parity.mjs --dist             also dist/, after the build
+//   bun scripts/check-parity.mjs --dist --production
+//
+// STRUCTURE findings always fail. PARITY findings are reported, and fail with
+// --production. REPORT findings are only reported. Exit 0 or 1.
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ACTIONS = ['keep', 'redirect', 'gone', 'pending'];
+const DOCUMENT = /\.(pdf|docx?|xlsx?|pptx?|zip)$/i;
+const read = (p) => readFileSync(join(ROOT, p), 'utf8');
+const has = (p) => existsSync(join(ROOT, p));
+const cells = (line) => line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim().replace(/^`|`$/g, ''));
+const pageLike = (p) => p !== '/' && !/\.[A-Za-z0-9]+$/.test(p.split('/').pop());
+// The other spelling of a page path: /a and /a/ are two URLs to a crawler.
+const otherForm = (p) => (p === '/' || !pageLike(p.replace(/\/$/, '')) ? null : p.endsWith('/') ? p.slice(0, -1) : `${p}/`);
+
+/**
+ * Rows of audit/url-map.md: a table line whose first cell is a backticked path, with five cells or more; the sixth,
+ * `last seen`, may be missing. `astro-kit audit` reads the map with the same rule, and a kit test holds the two together.
+ */
+export function parseUrlMap(text) {
+  const rows = [], bad = [];
+  for (const line of text.split('\n')) {
+    if (!/^\s*\|\s*`?\//.test(line)) continue;
+    const raw = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
+    const [legacy, status, action, target, decision, seen = ''] = raw.map((c) => c.replace(/^`([^`]*)`$/, '$1').replace(/\\\|/g, '|'));
+    if (raw.length < 5 || !/^`\/[^`]*`$/.test(raw[0])) bad.push(legacy);
+    else rows.push({ legacy, status, action, target, decision, seen });
+  }
+  return { rows, bad };
+}
+
+/** Ids of docs/decisions.md, each mapped to whether its answer cell is filled: | id | question | status | answer | ... */
+export function parseDecisions(text) {
+  const ids = new Map();
+  for (const line of text.split('\n')) {
+    const m = /^\s*\|\s*(\d+)\s*\|/.exec(line);
+    if (m) ids.set(Number(m[1]), (cells(line)[3] ?? '') !== '');
+  }
+  return ids;
+}
+
+const pattern = (src) =>
+  new RegExp('^' + src.split(/(\*|:[A-Za-z_]\w*)/).map((p, i) => (i % 2 ? (p === '*' ? '.*' : '[^/]+') : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('') + '$');
+
+/** Cloudflare's _redirects: first match wins, status defaults to 302, : and * make a rule non-exact. */
+export function parseRedirects(text) {
+  return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/)).filter((p) => p.length >= 2)
+    .map(([src, dest, status]) => ({ src, dest, status: Number(status ?? 302), exact: !/[:*]/.test(src), re: pattern(src) }));
+}
+
+const chars = (...cps) => String.fromCharCode(...cps);
+const QUOTES = new RegExp(`[${chars(0x2018, 0x2019, 0x201c, 0x201d)}]`, 'g');
+const DASHES = new RegExp(`[${chars(0x2010)}-${chars(0x2015)}]`, 'g');
+const fold = (s) => s.replace(QUOTES, (q) => (q.charCodeAt(0) < 0x201c ? "'" : '"')).replace(DASHES, '-').replace(/\s+/g, ' ').trim();
+const textOf = (html) => fold(html.replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39|#x27|nbsp);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'", nbsp: ' ' })[e]));
+const many = (items, n = 6) => (items.length > n ? `${items.slice(0, n).join(', ')} and ${items.length - n} more` : items.join(', '));
+
+const tagsOf = (html, name) => (html.match(new RegExp(`<${name}\\b(?:"[^"]*"|'[^']*'|[^>"'])*>`, 'gi')) ?? [])
+  .map((tag) => Object.fromEntries([...tag.matchAll(/([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)].map((m) => [m[1].toLowerCase(), textOf(m[2] ?? m[3] ?? m[4])])));
+const ARTICLE = /^(Article|NewsArticle|BlogPosting|TechArticle|Report)$/;
+// No FAQPage: Google stopped showing FAQ results in May 2026, so losing one costs nothing.
+const RICH = ['BreadcrumbList', 'Course', 'Event', 'JobPosting', 'Product', 'Recipe', 'VideoObject'];
+
+/** What search engines and share previews read from one page: `codes` prove ownership, `data` names the JSON-LD facts it carries. */
+export function headFacts(source) {
+  const html = source.replace(/<!--[\s\S]*?-->/g, '');
+  // Only a tag in <head> counts, and one quoted inside a script is not a tag.
+  const head = html.replace(/<script\b[\s\S]*?<\/script>/gi, '').split(/<\/head>|<body[\s>]/i)[0];
+  const metas = tagsOf(head, 'meta'), data = new Set();
+  const codes = metas.map((a) => ({ name: a.name ?? a.property ?? '', content: a.content ?? '' })).filter((c) => c.content && /verif|^msvalidate\.01$/i.test(c.name));
+  // A favicon.ico with sizes="any" says nothing about its largest image, so only a stated size or an SVG counts.
+  const icon = tagsOf(head, 'link').some((a) => /(^|\s)icon(\s|$)/i.test(a.rel ?? '') && (/\.svg(\?|$)/i.test(a.href ?? '') || (a.sizes ?? '').split(/\s+/).some((s) => parseInt(s, 10) >= 96)));
+  const walk = (node) => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== 'object') return;
+    const types = [node['@type']].flat().map(String);
+    // Facts carry the type they belong to: the organisation is on every page, so its photo must not stand in for an article's.
+    const content = [...new Set(types.map((t) => (ARTICLE.test(t) ? 'Article' : t)).filter((t) => t === 'Article' || RICH.includes(t)))];
+    for (const t of content) {
+      data.add(t);
+      if (node.image) data.add(`${t}.image`);
+      if (node.datePublished) data.add(`${t}.datePublished`);
+      if (/T.*(Z|[+-]\d\d:?\d\d)$/i.test(node.datePublished ?? '')) data.add(`${t}.datePublished-zone`);
+    }
+    if (!content.length && !types.some((t) => t === 'Person' || t === 'Brand') && (types.some((t) => /Organization|Business$|^Corporation$/.test(t)) || node.logo || node.address || node.telephone)) {
+      const id = (v) => [v].flat().map((x) => x?.['@id'] ?? x?.url ?? x).join(' ');
+      if (node.logo) data.add('logo');
+      // A logo repeated as the image is not a photo.
+      if (node.image && id(node.image) !== id(node.logo)) data.add('Organization.image');
+    }
+    Object.values(node).forEach(walk);
+  };
+  for (const [, body] of html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) try { walk(JSON.parse(body)); } catch {}
+  return { codes, icon, data, share: metas.find((a) => (a.property ?? a.name) === 'og:image')?.content ?? '' };
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const bad = args.filter((a) => a !== '--dist' && a !== '--production');
+  if (bad.length) { console.error(`check-parity: unknown option ${bad[0]}. Usage: check-parity.mjs [--dist] [--production]`); process.exit(1); }
+  const withDist = args.includes('--dist'), production = args.includes('--production');
+  const findings = [], paste = [];
+  const add = (cls, check, msg, fix = '') => findings.push({ cls, check, msg, fix });
+
+  // --- the audit and the map ------------------------------------------------
+  let audit = null, rows = [];
+  if (!has('audit/url-map.md')) add('STRUCTURE', 'audit-present', 'audit/url-map.md is missing.', 'Restore it from git or a scratch `astro-kit new --set intake=rebuild`.');
+  else {
+    const parsed = parseUrlMap(read('audit/url-map.md'));
+    rows = parsed.rows;
+    if (parsed.bad.length) add('STRUCTURE', 'map-rows', `Rows that cannot be read: ${many(parsed.bad)}.`, 'A row is | `/path` | status | action | target | decision | last seen |, with the path in backticks, at least the first five cells, and a | inside a cell written as \\|.');
+  }
+  // A site that has not been audited yet is not malformed: it just cannot launch.
+  if (!has('audit/urls.json')) add('PARITY', 'audit-present', 'audit/urls.json is missing, so the live site has not been inventoried.', 'Run `astro-kit audit` and commit audit/.');
+  else {
+    try { audit = JSON.parse(read('audit/urls.json')); } catch (e) { add('STRUCTURE', 'audit-present', `audit/urls.json does not parse (${e.message}).`, 'Re-run `astro-kit audit`.'); }
+    if (audit && !Array.isArray(audit.urls)) { add('STRUCTURE', 'audit-present', 'audit/urls.json has no urls array.', 'Re-run `astro-kit audit`.'); audit = null; }
+  }
+  const rules = has('public/_redirects') ? parseRedirects(read('public/_redirects')) : [];
+  const first = (path) => rules.find((r) => r.re.test(path));
+  const isAdminRule = (r) => r.src.startsWith('/keystatic/');
+
+  // A decision id counts only when docs/decisions.md has that row and the row has an answer.
+  const decisions = has('docs/decisions.md') ? parseDecisions(read('docs/decisions.md')) : new Map();
+  const cited = (cell) => (cell.startsWith('kit:') ? [] : [...cell.matchAll(/\bD?(\d+)\b/g)].map((m) => Number(m[1])));
+  const answered = (cell) => cited(cell).some((id) => decisions.get(id) === true);
+
+  const seen = new Set(), invalid = [];
+  for (const r of rows) {
+    const where = r.legacy;
+    if (seen.has(r.legacy)) invalid.push(`${where} appears twice`);
+    seen.add(r.legacy);
+    if (!ACTIONS.includes(r.action)) { invalid.push(`${where} has action "${r.action}"`); continue; }
+    if ((r.action === 'keep' || r.action === 'redirect') && !(r.target.startsWith('/') && (r.target.endsWith('/') || !pageLike(r.target)) && !/[\s?#]/.test(r.target))) invalid.push(`${where} needs a target that is a page path with a trailing slash or a file path (got "${r.target}")`);
+    const needsId = r.action === 'gone' || (r.action === 'redirect' && !r.decision.startsWith('kit:'));
+    if (needsId && !answered(r.decision)) invalid.push(`${where} is ${r.action} but its decision "${r.decision}" is not an answered row of docs/decisions.md`);
+  }
+  if (invalid.length) add('STRUCTURE', 'map-rows', `Invalid url-map rows: ${many(invalid, 4)}.`, 'action is keep, redirect, gone or pending; gone and a renaming redirect need the id of an answered docs/decisions.md row.');
+
+  if (audit) {
+    const lost = audit.urls.filter((u) => ['page', 'redirect', 'sitemap', 'feed'].includes(u.kind) || (u.kind === 'file' && DOCUMENT.test(u.path))).map((u) => u.path).filter((p) => !seen.has(p));
+    if (lost.length) add('STRUCTURE', 'map-complete', `Audited URLs with no row in url-map.md: ${many(lost)}.`, 'Re-run `astro-kit audit`: it merges, keeps your decisions and appends the new rows with their default.');
+    const paths = [...new Set([...audit.urls.map((u) => u.path), ...rows.map((r) => r.legacy)])];
+    const splats = rules.filter((r) => !r.exact && !isAdminRule(r)).flatMap((r) => paths.filter((p) => r.re.test(p)).slice(0, 1).map((p) => `${r.src} matches ${p}`));
+    if (splats.length) add('STRUCTURE', 'splat-covers-legacy', `A pattern rule in _redirects catches a legacy path: ${many(splats, 3)}.`, 'Write every retired path as an exact rule; a splat turns a clean 404 into a redirect nobody decided.');
+  }
+  const exactSources = new Set(rules.filter((r) => r.exact && r.status >= 300 && r.status < 400).map((r) => r.src));
+  const chains = [
+    ...rules.filter((r) => r.exact && r.status >= 300 && r.status < 400 && exactSources.has(r.dest)).map((r) => `${r.src} to ${r.dest}`),
+    ...rows.filter((r) => r.action === 'redirect' && exactSources.has(r.target)).map((r) => `${r.legacy} to ${r.target}`),
+  ];
+  if (chains.length) add('STRUCTURE', 'redirect-chain', `A redirect target is itself redirected: ${many(chains, 4)}.`, 'Point every rule at the final URL.');
+
+  // --- parity ---------------------------------------------------------------
+  const pending = rows.filter((r) => r.action === 'pending').map((r) => r.legacy);
+  if (pending.length) add('PARITY', 'pending', `${pending.length} url-map rows are still pending: ${many(pending)}.`, 'Decide keep, redirect or gone for each.');
+
+  if (audit) {
+    const rowOf = new Map(rows.map((r) => [r.legacy, r]));
+    const never = audit.urls.filter((u) => u.kind === 'page' && u.fetched === false);
+    // A sampled collection stands for its unfetched siblings; every other unfetched page has unknown forms and redirects.
+    const uncovered = rows.filter((r) => (r.action === 'keep' || r.action === 'redirect') && never.some((u) => u.path === r.legacy) && r.decision !== 'kit:collection-sample' && !answered(r.decision)).map((r) => r.legacy);
+    if (uncovered.length) add('PARITY', 'unfetched', `${many(uncovered, 4)} ${uncovered.length === 1 ? 'was' : 'were'} never fetched by the audit, so ${uncovered.length === 1 ? 'its' : 'their'} forms and redirects are unknown.`, 'Re-run `astro-kit audit --include <prefix>`, or record a decision id.');
+    const open = never.filter((u) => rowOf.get(u.path)?.decision !== 'kit:collection-sample').map((u) => u.path);
+    if (audit.crawl?.truncated && open.length) add('PARITY', 'audit-truncated', `The audit crawl was truncated and ${open.length} non-collection pages were never fetched: ${many(open)}.`, 'Raise --max-pages, or re-run `astro-kit audit --include <prefix>` for the section that was not reached.');
+  }
+
+  const missing = [], wrong = [];
+  for (const r of rows.filter((x) => x.action === 'redirect' && x.target.startsWith('/'))) {
+    for (const form of [r.legacy, otherForm(r.legacy)].filter((f) => f && f !== r.target)) {
+      const hit = first(form);
+      if (hit && hit.exact && hit.src === form && hit.dest === r.target && hit.status === 301) continue;
+      if (hit && !(hit.exact && hit.src === form)) wrong.push(`${form} is caught first by ${hit.src}`);
+      else if (hit) wrong.push(`${form} has ${hit.dest} ${hit.status}, expected ${r.target} 301`);
+      else missing.push(form);
+      paste.push([form, r.target, '301']);
+    }
+  }
+  if (missing.length || wrong.length) add('PARITY', 'redirect-rule', `Redirect rows without their exact 301: ${many([...missing, ...wrong], 4)}.`, 'Both slash forms of a page path, exact rules only. The block below is ready to paste.');
+
+  // html_handling answers a kept unslashed path with a 307. An exact 301 rule answers first; verified under
+  // `wrangler dev` only, so docs/INTAKE.md asks for one check on a real deploy.
+  const kept = rows.filter((r) => r.action === 'keep');
+  const no301 = kept.filter((r) => r.legacy !== '/' && pageLike(r.legacy) && !r.legacy.endsWith('/') && r.target.startsWith('/')).filter((r) => {
+    const hit = first(r.legacy);
+    return !(hit && hit.exact && hit.src === r.legacy && hit.dest === r.target && hit.status === 301);
+  });
+  for (const r of no301) paste.push([r.legacy, r.target, '301']);
+  if (no301.length) add('PARITY', 'slash-301', `${no301.length} kept legacy paths have no trailing slash and no exact 301 to their target: ${many(no301.map((r) => r.legacy))}.`, 'Without it html_handling answers a 307. The block below has the rules.');
+
+  // --- dist -----------------------------------------------------------------
+  if (withDist && !has('dist')) add('STRUCTURE', 'dist', 'dist/ does not exist.', 'Run `bun run build` first.');
+  else if (withDist) {
+    // An unslashed page path is not a static asset (its file is <path>/index.html), so only a file counts.
+    const built = (path) => (path.endsWith('/') ? has(`dist${path}index.html`) : has(`dist${path}`) && statSync(join(ROOT, `dist${path}`)).isFile());
+    const shadowed = rules.filter((r) => r.exact && !isAdminRule(r) && built(r.src)).map((r) => r.src);
+    if (shadowed.length) add('STRUCTURE', 'shadowed', `A redirect rule shadows a built page or file: ${many(shadowed)}.`, 'A redirect at a path with a static asset means the asset never serves. Remove the rule or the page.');
+    const served = rows.filter((r) => r.action === 'gone' && [r.legacy, otherForm(r.legacy)].some((p) => p && (built(p) || first(p)))).map((r) => r.legacy);
+    if (served.length) add('STRUCTURE', 'gone-served', `Paths marked gone are built or redirected: ${many(served)}.`, 'Remove the page or the rule, or change the action.');
+    // The build may add rules of its own to dist/_redirects, for a page an editor renamed or retired in the admin. The
+    // URL is not lost when a visitor still ends at a page. A rule that is in public/_redirects too is a developer's,
+    // and retiring a page there takes a decision in the map.
+    const shipped = has('dist/_redirects') ? parseRedirects(read('dist/_redirects')) : [];
+    const bare = (host) => host.toLowerCase().replace(/^www\./, '');
+    const hostOf = (url) => (URL.canParse(url) ? bare(new URL(url).host) : null);
+    const canonical = has('dist/index.html') ? tagsOf(read('dist/index.html'), 'link').find((l) => /^canonical$/i.test(l.rel ?? ''))?.href : '';
+    const ownHosts = [audit?.origin, canonical].map((url) => hostOf(url ?? '')).filter(Boolean);
+    /** Follows `path` through dist/_redirects: `to` is where it ends, or `why` says what is wrong with it. */
+    const follow = (path, buildOnly) => {
+      const passed = new Set();
+      for (let at = path; ;) {
+        const hit = shipped.find((r) => r.re.test(at));
+        if (built(at) && (!hit || hit.status === 200)) return { to: at };
+        if (!hit) return { why: passed.size ? `leads to ${at}, which is not built` : 'has no redirect' };
+        if (passed.has(at)) return { why: 'is redirected in a loop' };
+        if (!hit.exact || hit.status < 300 || hit.status >= 400) return { why: `meets the rule ${hit.src}, which is not an exact redirect` };
+        if (buildOnly && !passed.size && rules.some((r) => r.src === hit.src && r.dest === hit.dest && r.status === hit.status)) return { why: 'is redirected in public/_redirects, not by the build, so it needs a decision' };
+        passed.add(at);
+        const host = hit.dest.startsWith('https://') ? hostOf(hit.dest) : null;
+        if (!host && !/^\/(?!\/)/.test(hit.dest)) return { why: `leads to ${hit.dest}, which is neither a path nor an https:// address` };
+        if (host && !ownHosts.includes(host)) return { to: `${hit.dest} (another site, not checked)` };
+        at = hit.dest.replace(/^https:\/\/[^/?#]+/, '').replace(/[?#].*$/, '') || '/';
+      }
+    };
+    // Both slash forms: without a page behind it, nothing sends /a on to /a/.
+    const endOf = (target) => {
+      const other = otherForm(target), end = follow(target, true), otherEnd = end.why || !other ? {} : follow(other, false);
+      return end.why ? { why: `${target} ${end.why}` } : otherEnd.why ? { why: `${other} ${otherEnd.why}` } : end;
+    };
+    const unbuilt = rows.filter((r) => (r.action === 'keep' || r.action === 'redirect') && !built(r.target)).map((r) => ({ ...r, ...endOf(r.target) }));
+    const moves = [...new Set(unbuilt.filter((r) => r.to).map((r) => `${r.target} to ${r.to}`))];
+    if (moves.length) add('REPORT', 'moved', `Mapped targets that are not built, but that the build redirects: ${many(moves)}.`, 'Fine when an editor renamed or retired the page.');
+    const lostBy = (action) => unbuilt.filter((r) => r.action === action && r.why).map((r) => `${r.legacy} (${r.why})`);
+    const unbuiltKeep = lostBy('keep');
+    if (unbuiltKeep.length) add('PARITY', 'keep-built', `Kept URLs whose target is neither built nor redirected to a page: ${many(unbuiltKeep)}.`, 'Build the page, correct the redirect the build adds, or change the row to redirect or gone with a decision.');
+    const unbuiltTarget = lostBy('redirect');
+    if (unbuiltTarget.length) add('PARITY', 'target-built', `Redirect targets that are neither built nor redirected to a page: ${many(unbuiltTarget)}.`, 'A redirect to a page that does not exist is a soft 404. Build the target, correct the redirect the build adds, or retarget the row.');
+
+    if (audit) {
+      const features = has('spec/features.md') ? read('spec/features.md').split('\n').filter((l) => /^\s*\|/.test(l)).map(cells).filter((c) => c.length >= 7 && c[0].toLowerCase() !== 'form' && !/^-+$/.test(c[0])) : [];
+      // `dropped: <id>` documents a form only when <id> is an answered row of docs/decisions.md.
+      const documents = (cell, key) => {
+        if (!cell.includes(key)) return false;
+        const dropped = /^dropped:\s*(.*)$/i.exec(cell);
+        return !dropped || decisions.get(Number(/^\s*D?(\d+)\b/.exec(dropped[1])?.[1])) === true;
+      };
+      const replaced = features.map((c) => c[6]);
+      const undocumented = [];
+      for (const r of rows.filter((x) => x.action === 'keep' || x.action === 'redirect')) {
+        for (const form of audit.urls.find((u) => u.path === r.legacy)?.forms ?? []) {
+          // An identical form on many pages is one group; naming the group covers every page it is on.
+          const keys = [...[r.legacy, otherForm(r.legacy)].filter(Boolean).map((p) => `${p}#${form.index}`), ...(form.group ? [form.group] : [])];
+          if (!replaced.some((cell) => keys.some((k) => documents(cell, k)))) undocumented.push(`${keys[0]} (${form.method} to ${form.postsToHost ?? form.postsTo})`);
+        }
+      }
+      if (undocumented.length) add('PARITY', 'forms', `Audited forms with no valid row in spec/features.md: ${many(undocumented)}.`, 'Name each in the `replaces` column as <legacy path>#<index>, or write `dropped: <decision id> (<legacy path>#<index>)` with the id of an answered row of docs/decisions.md.');
+      const differs = [];
+      for (const r of kept.filter((x) => built(x.target))) {
+        const u = audit.urls.find((x) => x.path === r.legacy);
+        if (!u?.title) continue;
+        const html = read(`dist${r.target}${r.target.endsWith('/') ? 'index.html' : ''}`);
+        const title = textOf(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? ''), h1 = textOf(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1] ?? '');
+        if (title !== fold(u.title)) differs.push(`${r.target} title`);
+        if (u.h1?.[0] !== undefined && h1 !== fold(u.h1[0])) differs.push(`${r.target} h1`);
+      }
+      if (differs.length) add('REPORT', 'h1-title', `Built h1 or title differs from the audited page: ${many(differs)}.`, 'Compare with audit/live/. An unexplained difference is a defect.');
+    }
+    if (audit) {
+      // An answered decision waives a loss with `dropped: <code>` or `dropped: <what> <legacy path>` in backticks, where a final * covers a prefix.
+      // The word is required: a decision that says which codes to keep names them too.
+      const waivers = (has('docs/decisions.md') ? read('docs/decisions.md') : '').split('\n').filter((l) => decisions.get(Number(/^\s*\|\s*(\d+)\s*\|/.exec(l)?.[1])) === true).flatMap((l) => [...l.matchAll(/`dropped:\s*([^`]+)`/gi)].map((m) => m[1].trim()));
+      const waived = (what, path) => waivers.some((w) => { const [n, p = ''] = w.split(/\s+/); return n === what && (p === path || (p.endsWith('*') && path.startsWith(p.slice(0, -1)))); });
+      const pages = audit.urls.filter((u) => u.kind === 'page' && u.html);
+      const unread = pages.filter((u) => !has(`audit/${u.html}`)).map((u) => `audit/${u.html}`);
+      if (unread.length) add('PARITY', 'legacy-head', `Raw pages of the old site are missing, so their head was not compared: ${many(unread)}.`, 'Commit audit/live/, or re-run `astro-kit audit`.');
+      const old = new Map(pages.filter((u) => has(`audit/${u.html}`)).map((u) => [u.path, headFacts(read(`audit/${u.html}`))]));
+      const home = headFacts(has('dist/index.html') ? read('dist/index.html') : '');
+      // Ownership codes, the logo and the icon belong to the site: any old page may carry them, the new home page must.
+      const codes = [...new Map([...old.values()].flatMap((f) => f.codes).map((c) => [`${c.name} ${c.content}`, c])).values()];
+      const lostCodes = codes.filter((c) => !waivers.includes(c.content) && !home.codes.some((h) => h.name.toLowerCase() === c.name.toLowerCase() && h.content === c.content)).map((c) => `<meta name="${c.name}" content="${c.content}">`);
+      if (lostCodes.length) add('PARITY', 'verification', `Ownership codes of the old site that the new home page does not carry: ${many(lostCodes)}.`, 'Without them the owner can lose Search Console or a similar account when the old site goes. Render each tag in the head, or write `dropped: <code>` in backticks in an answered row of docs/decisions.md.');
+      if ([...old.values()].some((f) => f.icon) && !home.icon && !waived('large-icon', '/')) add('PARITY', 'large-icon', 'The old site linked an icon of 96px or more and the new home page does not.', 'Link one with its size, such as <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">, or write `dropped: large-icon /` in backticks in an answered row of docs/decisions.md.');
+      const lostShare = [], lostData = [...old.values()].some((f) => f.data.has('logo')) && !home.data.has('logo') && !waived('logo', '/') ? ['logo /'] : [];
+      // A page moved to a new path is compared too, unless several old pages were merged into that one.
+      const moved = rows.filter((r) => (r.action === 'keep' || r.action === 'redirect') && old.has(r.legacy));
+      for (const r of moved.filter((x) => built(x.target) && (x.action === 'keep' || moved.filter((y) => y.target === x.target).length === 1))) {
+        const was = old.get(r.legacy), now = headFacts(read(`dist${r.target}${r.target.endsWith('/') ? 'index.html' : ''}`));
+        if (was.share && (!now.share || /^(https?:\/\/[^/]+)?\/open-graph\//.test(now.share)) && !waived('share-image', r.legacy)) lostShare.push(r.legacy);
+        // The home page has no trail and is no article: a plugin that prints either there is not worth copying.
+        for (const d of was.data) if (d !== 'logo' && !(r.legacy === '/' && /^(BreadcrumbList|Article)\b/.test(d)) && !now.data.has(d) && !waived(d, r.legacy)) lostData.push(`${d} ${r.legacy}`);
+      }
+      if (lostShare.length) add('PARITY', 'share-image', `Pages whose old share image is now a generated text card or missing: ${many(lostShare)}.`, 'Pass the photo as `image` to the layout, or write `dropped: share-image <legacy path>` in backticks in an answered row of docs/decisions.md; a final * covers a prefix.');
+      if (lostData.length) add('PARITY', 'structured-data', `JSON-LD the old page had and the new one lacks: ${many(lostData)}.`, 'Add it to the page graph from real values (datePublished-zone is a publish time with its UTC offset), or write `dropped: <what> <legacy path>` in backticks in an answered row of docs/decisions.md.');
+    }
+    const routes = [];
+    const walk = (dir) => readdirSync(dir).forEach((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : n === 'index.html' && routes.push(`/${relative(join(ROOT, 'dist'), dir).split(sep).join('/')}/`.replace(/^\/\/$/, '/'))));
+    walk(join(ROOT, 'dist'));
+    const targets = new Set(rows.filter((r) => r.action === 'keep' || r.action === 'redirect').map((r) => r.target));
+    const unmapped = routes.filter((r) => !targets.has(r) && !r.startsWith('/keystatic/')).sort();
+    if (unmapped.length) add('REPORT', 'unmapped-route', `Built routes that no url-map row keeps or redirects to: ${many(unmapped)}.`, 'A new page is fine. A page that replaces a legacy URL needs that row to point at it.');
+  }
+
+  // --- report ---------------------------------------------------------------
+  const fails = findings.filter((f) => f.cls === 'STRUCTURE' || (production && f.cls === 'PARITY'));
+  const notes = findings.filter((f) => !fails.includes(f));
+  const line = (f) => `[${f.check}] ${f.msg}${f.fix ? ` ${f.fix}` : ''}${f.cls === 'PARITY' && !production ? ' (fails with --production)' : ''}`;
+  const mode = ['parity', ...(withDist ? ['dist'] : []), ...(production ? ['production'] : [])].join(' + ');
+  const block = paste.length ? ['Paste above the Keystatic block in public/_redirects (it must stay last):', ...paste.map(([s, d, c]) => `${s.padEnd(34)} ${d.padEnd(34)} ${c}`)] : [];
+  const out = [];
+  if (fails.length) out.push('FAIL', ...fails.map((f) => `  ${line(f)}`));
+  if (notes.length) out.push('REPORT', ...notes.map((f) => `  ${line(f)}`));
+  out.push(`check-parity (${mode}): ${fails.length} failing, ${notes.length} reported.`, ...block);
+  console.log(out.join('\n'));
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const md = [`### check-parity (${mode})`, '', ...(fails.length ? ['**FAIL**', ...fails.map((f) => `- ${line(f)}`), ''] : []), ...(notes.length ? ['**REPORT**', ...notes.map((f) => `- ${line(f)}`), ''] : []), ...(block.length ? ['```', ...block, '```', ''] : [])];
+    try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n')); } catch {}
+  }
+  process.exit(fails.length ? 1 : 0);
+}
+
+if (import.meta.main) main();

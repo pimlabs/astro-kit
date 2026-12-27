@@ -1,0 +1,36 @@
+---
+status: draft
+approvedBy: ""
+approvedOn: ""
+source: []
+---
+
+# Sitemap
+
+The routes this site has, and nothing else. `status` above approves the
+STRUCTURE: which routes exist. A page's copy is approved in its own file under
+`content/`.
+
+A row is a table line whose first cell is a backticked path starting with `/`.
+`kind` is one of:
+
+- `page`: approval comes from `content/<route>.md`, built on production only when approved.
+- `collection`: a pattern such as `/insights/[slug]/`; each entry has its own publish flag.
+- `legal`: approved when the legal file in `src/content/pages/` is no longer `draft: true`.
+- `system`: `/404/` and generic UI strings, always built.
+- `lab`: a design prototype under `/lab/`. Never built on production.
+
+The last column describes a page to the people planning it. It is never copy:
+"Programs" there is a section id, not three written programme cards.
+
+| route | kind | purpose | sections, never copy |
+|---|---|---|---|
+| `/` | page | Home | hero, closing-cta |
+| `/contact/` | page | Contact details and the form | hero, form |
+[%- if use_blog %]
+| `/blog/` | page | The list of articles | heading, categories, articles |
+| `/blog/[...path]/` | collection | Articles, categories and further pages of a list | |
+[%- endif %]
+| `/privacy-policy/` | legal | Privacy policy | |
+| `/terms/` | legal | Terms | |
+| `/404/` | system | Not found, noindex | |

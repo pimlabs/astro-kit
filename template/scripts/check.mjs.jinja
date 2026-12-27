@@ -1,0 +1,80 @@
+#!/usr/bin/env bun
+// Runs every scripts/check-*.mjs this site has, so `bun run check` and
+// `bun run check:dist` cover the check scripts deploy.yml runs. The asserts written
+// inside deploy.yml itself run only there.
+//
+// Managed by astro-kit. package.json belongs to the site and `astro-kit update`
+// never writes it, so a check named only there never reaches an existing site: CI
+// ran it, and no local command did. This file is the list instead, and a kit
+// update keeps it current. deploy.yml still runs each check as a step of its own.
+//
+// Every check runs, also after one has failed. One whose file the site deleted or
+// excluded is skipped, and the last line says so. `astro check` is not here: it is
+// a dependency of the site, and package.json calls it before this file.
+//
+//   bun scripts/check.mjs                        before the build, reads source files
+//   bun scripts/check.mjs --dist                 after the build, reads dist/
+//   bun scripts/check.mjs --dist --production    the spec and parity gates as at launch, where the site has them
+//   exit 0 every check passes, 1 at least one does not, 2 cannot run
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const withDist = args.includes('--dist'), production = args.includes('--production');
+
+const bad = args.find((a) => a !== '--dist' && a !== '--production');
+if (bad !== undefined || (production && !withDist)) {
+  console.error(`check: ${bad !== undefined ? `unknown option ${bad}` : '--production needs --dist'}. Usage: check.mjs [--dist [--production]]`);
+  process.exit(2);
+}
+if (withDist && !existsSync(join(ROOT, 'dist'))) {
+  console.error('check: dist not found. Run the build first.');
+  process.exit(2);
+}
+
+[% if intake != 'none' -%]
+const GATE = production ? ['--dist', '--production'] : ['--dist'];
+[% endif -%]
+const checks = withDist
+  ? [
+[%- if intake != 'none' %]
+      ['check-spec.mjs', ...GATE],
+[%- endif %]
+[%- if intake == 'rebuild' %]
+      ['check-parity.mjs', ...GATE],
+[%- endif %]
+      ['check-dist-assets.mjs'],
+      ['check-dist-seo.mjs'],
+    ]
+  : [
+      ['check-design.mjs'],
+[%- if use_keystatic %]
+      ['check-keystatic-data.mjs'],
+[%- endif %]
+[%- if use_analytics %]
+      ['check-analytics-events.mjs'],
+[%- endif %]
+[%- if intake != 'none' %]
+      ['check-spec.mjs'],
+[%- endif %]
+[%- if intake == 'rebuild' %]
+      ['check-parity.mjs'],
+[%- endif %]
+    ];
+
+const failed = [], skipped = [];
+for (const [script, ...flags] of checks) {
+  const file = join(ROOT, 'scripts', script);
+  if (!existsSync(file)) { skipped.push(script); continue; }
+  console.log(`\n$ bun ${[`scripts/${script}`, ...flags].join(' ')}`);
+  // process.execPath is the bun that runs this file: two checks import TypeScript.
+  const r = spawnSync(process.execPath, [file, ...flags], { cwd: ROOT, stdio: 'inherit' });
+  if (r.status !== 0) failed.push(script);
+}
+const passed = checks.length - failed.length - skipped.length;
+const list = (word, names) => (names.length ? `, ${names.length} ${word}: ${names.join(', ')}` : '');
+console.log(`\ncheck: ${passed} passed${list('failed', failed)}${list('skipped, not in scripts/', skipped)}`);
+process.exit(failed.length ? 1 : 0);

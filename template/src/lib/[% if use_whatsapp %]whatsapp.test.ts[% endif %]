@@ -1,0 +1,42 @@
+import { describe, expect, test } from 'bun:test';
+import { directContact, isWhatsAppNumber, whatsAppHref } from './whatsapp-link';
+
+// Made-up numbers on purpose: never put a real one in a test.
+const north = { id: 'north', name: 'North', number: '+62 800-0000-0001' };
+const south = { id: 'south', name: 'South', number: '+62 800-0000-0002' };
+
+describe('isWhatsAppNumber', () => {
+  test('takes an international number, spaced or not', () => {
+    for (const ok of ['+6280000000001', '+62 800-0000-0001', ' +1 555 010 0000 ']) {
+      expect(isWhatsAppNumber(ok)).toBe(true);
+    }
+  });
+  test('refuses what wa.me would send to the wrong chat', () => {
+    for (const bad of ['', '080000000001', '6280000000001', '+62 0800 0000 0001', '+62 (800) 0000', '+62']) {
+      expect(isWhatsAppNumber(bad)).toBe(false);
+    }
+  });
+});
+
+test('whatsAppHref keeps digits only and encodes the message', () => {
+  expect(whatsAppHref(north.number)).toBe('https://wa.me/6280000000001');
+  expect(whatsAppHref(north.number, 'Table for 2 & a chair?\nThanks')).toBe(
+    'https://wa.me/6280000000001?text=Table%20for%202%20%26%20a%20chair%3F%0AThanks'
+  );
+});
+
+describe('directContact', () => {
+  test('one contact needs no choice, several do', () => {
+    expect(directContact([north])).toBe(north);
+    expect(directContact([north, south])).toBeUndefined();
+    expect(directContact([])).toBeUndefined();
+  });
+  test('a page gets its own contact', () => {
+    expect(directContact([north, south], 'south')).toBe(south);
+  });
+  test("an unknown or repeated id never opens another contact's chat", () => {
+    expect(directContact([north], 'south')).toBeUndefined();
+    expect(directContact([{ ...north, id: '' }, south], '')).toBeUndefined();
+    expect(directContact([north, { ...south, id: 'north' }], 'north')).toBeUndefined();
+  });
+});

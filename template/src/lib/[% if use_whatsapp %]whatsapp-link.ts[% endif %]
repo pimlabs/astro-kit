@@ -1,0 +1,44 @@
+/**
+ * The WhatsApp number rule, the link, and which contact a page gets. Imports
+ * nothing, so the admin config, the doctor and the unit tests read the same
+ * rule the site does.
+ */
+
+export interface WhatsAppContact {
+  /** Named by a page to say whose button it carries. */
+  id: string;
+  name: string;
+  /** As typed in the admin, with the leading +. Print this one. */
+  number: string;
+}
+
+/**
+ * A full international number: a +, the country code, then digits, spaces or
+ * hyphens. wa.me takes nothing else, and it opens an error page or a stranger's
+ * chat instead of failing, so a local number (0812...) and a leftover trunk
+ * zero after +62 are refused here.
+ */
+export const WHATSAPP_NUMBER = /^\+(?!62[\s-]*0)[1-9](?:[\s-]*\d){7,14}$/;
+
+export function isWhatsAppNumber(value: string): boolean {
+  return WHATSAPP_NUMBER.test(value.trim());
+}
+
+export function whatsAppHref(number: string, message = ''): string {
+  const text = message.trim();
+  return `https://wa.me/${number.replace(/\D/g, '')}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+}
+
+/**
+ * The one contact a button may open without asking, or undefined when the
+ * visitor has to choose. An id that is blank or matches no contact, or two,
+ * never falls back to another contact: the visitor would write to the wrong
+ * branch.
+ */
+export function directContact(
+  contacts: readonly WhatsAppContact[],
+  id?: string
+): WhatsAppContact | undefined {
+  const matches = id === undefined ? contacts : contacts.filter((contact) => id !== '' && contact.id === id);
+  return matches.length === 1 ? matches[0] : undefined;
+}

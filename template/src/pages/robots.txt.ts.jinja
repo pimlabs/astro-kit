@@ -1,0 +1,39 @@
+/**
+ * robots.txt. A file-based endpoint runs at build time on a static build, so
+ * this becomes a plain robots.txt on disk. It lives here rather than in
+ * public/ so the sitemap URL comes from the same `site` config
+ * @astrojs/sitemap reads, and is not typed a second time.
+ *
+ * The host is never typed here: `site` comes from astro.config.mjs, which
+ * builds it from the environment with FALLBACK_SITE_URL as the only other
+ * source.
+[%- if use_keystatic %]
+ *
+ * /keystatic/ is disallowed here and also carries an X-Robots-Tag header in
+ * public/_headers. The header is the half that keeps it out of results;
+ * Disallow alone only stops crawling.
+[%- else %]
+ *
+ * Nothing is disallowed: `Disallow:` with no value is the standard "allow
+ * everything" form. /404 carries its own noindex meta and a real 404 status,
+ * and the sitemap excludes it.
+[%- endif %]
+ */
+import type { APIRoute } from 'astro';
+import { FALLBACK_SITE_URL } from '../lib/build-config.mjs';
+
+export const GET: APIRoute = ({ site }) => {
+  const sitemapURL = new URL('sitemap-index.xml', site ?? FALLBACK_SITE_URL);
+
+  const body = [
+    'User-agent: *',
+    [% if use_keystatic %]'Disallow: /keystatic/'[% else %]'Disallow:'[% endif %],
+    '',
+    `Sitemap: ${sitemapURL.href}`,
+    '',
+  ].join('\n');
+
+  return new Response(body, {
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
+};

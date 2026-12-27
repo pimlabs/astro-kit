@@ -1,0 +1,3 @@
+[test]
+# Templates carry *.test.ts files that only run inside a generated site.
+root = "./test"

@@ -1,0 +1,75 @@
+---
+/**
+ * The one button. Renders an <a> when given an `href` and a <button>
+ * otherwise: something that navigates is a link, something that acts is a
+ * button, so a caller cannot ship a <div onclick>.
+ *
+ * Rest props pass through, so `data-track`, `data-track-placement`, `id` and
+ * `hidden` work. The label is slot content.
+ *
+ * - primary    accent fill; the one main action on a screen.
+ * - secondary  outlined on the page ground; also the right choice on an
+ *              inverse band, where an accent fill would sit dark on dark.
+ * - quiet      text-only link styling.
+ */
+import type { HTMLAttributes } from 'astro/types';
+
+export type ButtonVariant = 'primary' | 'secondary' | 'quiet';
+
+interface Props extends Omit<HTMLAttributes<'a'>, 'type'> {
+  href?: string | URL;
+  variant?: ButtonVariant;
+  /** Only meaningful when rendering a <button>. Defaults to `button`. */
+  type?: 'button' | 'submit' | 'reset';
+  /** The id of the popover a <button> opens. */
+  popovertarget?: string;
+  disabled?: boolean;
+}
+
+const {
+  href,
+  variant = 'primary',
+  type = 'button',
+  disabled = false,
+  class: className,
+  ...rest
+} = Astro.props;
+
+const isLink = href !== undefined;
+
+const BASE =
+  'focus-ring inline-flex h-12 items-center justify-center rounded-control ' +
+  'text-center text-body no-underline transition-colors';
+
+const VARIANT: Record<ButtonVariant, string> = {
+  primary: 'bg-accent px-5 text-accent-foreground hover:bg-accent-hover',
+  secondary: 'border border-border bg-background px-5 text-foreground hover:bg-surface',
+  quiet: 'text-accent underline-offset-4 hover:underline',
+};
+
+// A disabled <a> is not a thing in HTML: it stays an <a> but loses its href,
+// which removes it from the tab order, and aria-disabled explains the state.
+const disabledClass = disabled ? 'pointer-events-none opacity-50' : '';
+---
+
+{
+  isLink ? (
+    <a
+      href={disabled ? undefined : href?.toString()}
+      aria-disabled={disabled ? 'true' : undefined}
+      class:list={[BASE, VARIANT[variant], disabledClass, className]}
+      {...rest}
+    >
+      <slot />
+    </a>
+  ) : (
+    <button
+      type={type}
+      disabled={disabled}
+      class:list={[BASE, VARIANT[variant], disabledClass, 'disabled:cursor-not-allowed', className]}
+      {...rest}
+    >
+      <slot />
+    </button>
+  )
+}

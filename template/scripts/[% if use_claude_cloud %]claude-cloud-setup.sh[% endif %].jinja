@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# SessionStart hook: makes a Claude Code cloud session able to build this site.
+# Runs on a laptop too, where it exits at once; only a cloud session sets
+# CLAUDE_CODE_REMOTE. Idempotent, so it is safe on every start and resume.
+#
+# Invoked as `bash scripts/claude-cloud-setup.sh`, so it needs no executable bit.
+set -u
+
+[ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || exit 0
+
+# Managed by astro-kit. bun_version in .astro-kit.yml is the one source.
+BUN_VERSION="[[ bun_version ]]"
+LOCK_TIMEOUT=300
+
+fail() {
+  echo "claude-cloud-setup: $1" >&2
+  exit 1
+}
+
+cd "${CLAUDE_PROJECT_DIR:-$PWD}" || fail "cannot enter the project directory"
+
+# bun comes from npm, not from bun.sh: the default cloud network policy
+# reaches registry.npmjs.org and blocks bun.sh. A user-level prefix avoids
+# needing root for a global install.
+current="$(bun --version 2>/dev/null || true)"
+if [ "$current" != "$BUN_VERSION" ]; then
+  command -v npm >/dev/null 2>&1 || fail "npm is missing, so bun $BUN_VERSION cannot be installed"
+  npm install -g --prefix "$HOME/.local" "bun@$BUN_VERSION" >/dev/null 2>&1 \
+    || fail "npm could not install bun@$BUN_VERSION; check that registry.npmjs.org is reachable"
+fi
+export PATH="$HOME/.local/bin:$PATH"
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  # Later commands in the session run in fresh shells; this puts bun on their PATH.
+  echo "export PATH=\"$HOME/.local/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
+fi
+installed="$(bun --version 2>/dev/null || true)"
+[ "$installed" = "$BUN_VERSION" ] || fail "bun reports '$installed' after install, expected $BUN_VERSION"
+
+# Skip the install when node_modules already matches the lockfile.
+stamp="node_modules/.bun-lock-stamp"
+deps="skipped, already current"
+if [ -f bun.lock ] && [ -f "$stamp" ] && cmp -s bun.lock "$stamp"; then
+  :
+else
+  run=""
+  command -v timeout >/dev/null 2>&1 && run="timeout $LOCK_TIMEOUT"
+  if [ -f bun.lock ]; then
+    # bun before 1.4.0 mis-encodes the cloud proxy's credentials and every
+    # request gets a 401, which reads like a broken registry. Keep bun_version >= 1.4.0.
+    $run bun install --frozen-lockfile >&2 \
+      || fail "bun install --frozen-lockfile failed or exceeded ${LOCK_TIMEOUT}s; if bun.lock is out of date, run bun install locally and commit it"
+    cp bun.lock "$stamp" 2>/dev/null || true
+    deps="installed from bun.lock"
+  else
+    echo "claude-cloud-setup: warning, no bun.lock; installing without a frozen lockfile. Commit the lockfile so CI can use --frozen-lockfile." >&2
+    $run bun install >&2 || fail "bun install failed or exceeded ${LOCK_TIMEOUT}s"
+    deps="installed without a lockfile"
+  fi
+fi
+
+env_note="kept .env"
+if [ ! -f .env ] && [ -f .env.example ]; then
+  cp .env.example .env
+  env_note="created .env from .env.example"
+fi
+
+echo "claude-cloud-setup: bun $installed, dependencies $deps, $env_note"

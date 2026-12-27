@@ -1,0 +1,65 @@
+---
+/**
+ * A WhatsApp button inside a page, with its own label and prefilled message
+ * (a reservation, a quote). Both come from `pageButton` in the WhatsApp
+ * settings unless the page passes them, and with no label nothing renders. It
+ * does not depend on the floating button's switch.
+ *
+ * With several contacts and none named, it is one button per contact under the
+ * label, so the visitor always sees who they are writing to.
+ */
+import { Icon } from 'astro-icon/components';
+import Button from './Button.astro';
+import { WHATSAPP } from '../lib/whatsapp';
+import { directContact, whatsAppHref } from '../lib/whatsapp-link';
+
+interface Props {
+  /** The id of one contact. */
+  contact?: string;
+  label?: string;
+  message?: string;
+  /** Reported with the click. */
+  placement: string;
+  class?: string;
+}
+
+const {
+  contact: id,
+  label = WHATSAPP.pageButton?.label,
+  message = WHATSAPP.pageButton?.message,
+  placement,
+  class: className,
+} = Astro.props;
+const { contacts } = WHATSAPP;
+const direct = directContact(contacts, id);
+if (label && contacts.length > 0 && id !== undefined && !direct) {
+  console.warn(`[whatsapp] ${Astro.url.pathname}: no single contact with id "${id}", so the page lists every contact.`);
+}
+const buttons = direct ? [{ ...direct, text: label }] : contacts.map((contact) => ({ ...contact, text: contact.name }));
+---
+
+{
+  label && buttons.length > 0 && (
+    <div class={className}>
+      {!direct && <p class="text-body text-foreground">{label}</p>}
+      <ul class:list={['flex flex-wrap gap-3', !direct && 'mt-3']}>
+        {buttons.map((button) => (
+          <li>
+            <Button
+              href={whatsAppHref(button.number, message)}
+              variant="secondary"
+              rel="noopener"
+              class="gap-2"
+              data-track="whatsapp_click"
+              data-track-placement={placement}
+              data-track-contact={button.id}
+            >
+              <Icon name="simple-icons:whatsapp" class="size-6" aria-hidden="true" />
+              {button.text}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}

@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    # A green run takes under two minutes; without a cap a hung test holds the runner for six hours.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # Not below 1.4.4: older 1.4 releases can lose a child's exit in Bun.spawnSync, and the test then hangs.
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      # The browser tests need a Chromium that starts; in CI they fail without one.
+      # No --with-deps: the runner image already has the libraries, and apt takes 10 s.
+      - run: bunx playwright-core install chromium-headless-shell
+      # More workers than the runner's two cores, because the browser tests mostly wait.
+      - run: bun test --parallel=4 ./test
+
+  # Proves the starter still installs, checks and builds. The engine renders only
+  # tagged content, so this commit is copied into a throwaway repo and tagged there.
+  starter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: defaults
+            sets: ""
+          - name: minimal
+            sets: "--set use_keystatic=false --set use_analytics=false --set use_web3forms=false"
+          - name: indonesian-zone-route
+            sets: "--set language=id --set route_mode=zone_route --set site_host=www.example.com"
+          - name: intake-new
+            sets: "--set intake=new"
+          - name: intake-rebuild
+            sets: "--set intake=rebuild --set legacy_url=https://www.example.com"
+          - name: blog
+            sets: "--set use_blog=true"
+          - name: blog-no-admin
+            sets: "--set use_blog=true --set use_keystatic=false --set use_analytics=false --set language=id"
+    name: starter (${{ matrix.name }})
+    env:
+      GIT_AUTHOR_NAME: ci
+      GIT_AUTHOR_EMAIL: ci@example.invalid
+      GIT_COMMITTER_NAME: ci
+      GIT_COMMITTER_EMAIL: ci@example.invalid
+      SETS: ${{ matrix.sets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Generate a site from this commit
+        run: |
+          kit="$RUNNER_TEMP/kit"
+          mkdir -p "$kit"
+          git archive HEAD | tar -x -C "$kit"
+          git -C "$kit" init -q -b main
+          git -C "$kit" add -A
+          git -C "$kit" commit -q -m ci
+          git -C "$kit" tag v999.0.0
+          # SETS is split into words on purpose.
+          # shellcheck disable=SC2086
+          bin/astro-kit new "$RUNNER_TEMP/site" --defaults --kit "$kit" $SETS
+      # An empty blog builds no article page, so give it one with a photo, and a draft that must stay out.
+      - name: Write articles
+        if: startsWith(matrix.name, 'blog')
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          mkdir -p src/assets/images/posts/{first,draft}
+          cp public/icon-512.png src/assets/images/posts/first/cover.png
+          cp public/icon-192.png src/assets/images/posts/draft/cover.png
+          echo '{"name":"News"}' > src/data/categories/news.json
+          printf -- '---\ntitle: First\nstatus: published\npublishDate: 2026-01-01\ncategory: news\ncover: posts/first/cover.png\n---\nText.\n' > src/content/posts/first.md
+          printf -- '---\ntitle: Draft\nstatus: draft\npublishDate: 2026-01-01\ncover: posts/draft/cover.png\n---\nText.\n' > src/content/posts/draft.md
+      - name: Install, check, test and build the site
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          bun install
+          bun run check
+          bun test
+          bun run build
+      - name: Check the built blog
+        if: startsWith(matrix.name, 'blog')
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          test -f dist/blog/first/index.html
+          test -f dist/blog/category/news/index.html
+          test ! -e dist/blog/draft
+          bun run check:dist

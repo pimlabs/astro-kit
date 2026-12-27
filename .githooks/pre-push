@@ -1,0 +1,28 @@
+#!/bin/sh
+# Refuses a push to main, a push of any tag, and the deletion of anything on the remote. Changes reach
+# main through a pull request merged on GitHub, tags are created on GitHub's Releases page, and the
+# owner deletes branches there. This stops honest mistakes only: `--no-verify` skips it, which
+# docs/claude-project.md forbids. Plain POSIX sh.
+
+refused=0
+refuse() {
+  printf 'pre-push: refusing %s\n' "$1" >&2
+  refused=1
+}
+
+# Each line git sends: <local ref> <local sha> <remote ref> <remote sha>. A deletion has an all-zero local sha.
+while read -r _ local_sha remote_ref _; do
+  case $local_sha in
+    *[!0]*) ;;
+    *)
+      refuse "to delete $remote_ref on the remote: the owner deletes branches and tags on GitHub"
+      continue
+      ;;
+  esac
+  case $remote_ref in
+    refs/heads/main) refuse "to push to main: changes reach main through a pull request that is merged on GitHub" ;;
+    refs/tags/*) refuse "to push the tag ${remote_ref#refs/tags/}: tags are created on GitHub's Releases page" ;;
+  esac
+done
+
+exit $refused

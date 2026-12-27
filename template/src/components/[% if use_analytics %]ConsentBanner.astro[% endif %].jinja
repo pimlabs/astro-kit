@@ -1,0 +1,108 @@
+---
+/**
+ * The <body> half of the analytics layer. Layout renders it after <Footer />.
+ *
+ * It reads the same gate as Analytics.astro (hasAnyProvider) and renders
+ * nothing while it is false. Neither component owns the gate, so they cannot
+ * disagree; do not drop the check here on the strength of the one in <head>.
+ *
+ * IT IS RENDERED IN THE BODY ON PURPOSE. In <head> the parser relocates the div
+ * to the front of <body>, ahead of the skip link. Do not move it back.
+ *
+ * A role="region", NOT A MODAL. It must not trap focus on load and must stay
+ * keyboard operable; a landmark with two ordinary buttons gets both for free.
+ * Reject and Accept are the same size. Reject carries no data-track: tracking
+ * only starts once consent is granted, so the attribute could never fire and
+ * would only read as if rejection were being measured.
+ *
+ * The script only calls the seam. The stored record's format, version and
+ * expiry are read in one place, Analytics.astro, and arrive here as a plain
+ * 'granted' | 'denied' | null.
+ */
+import { CONSENT_DENIED_EVENT, CONSENT_GRANTED_EVENT, CONSENT_SEAM, hasAnyProvider, readAnalyticsConfig } from '../kit/analytics';
+import { UI } from '../lib/ui';
+import Button from './Button.astro';
+import Container from './Container.astro';
+
+const enabled = hasAnyProvider(readAnalyticsConfig());
+---
+
+{
+  enabled && (
+    <>
+      <div
+        id="[[ event_prefix ]]-consent-banner"
+        role="region"
+        aria-labelledby="[[ event_prefix ]]-consent-message"
+        hidden
+        class="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background py-5 text-foreground"
+      >
+        <Container class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <p id="[[ event_prefix ]]-consent-message" class="max-w-text text-small text-muted">
+            {UI.consent.message}{' '}
+            <a href="/privacy-policy/" class="text-foreground underline underline-offset-4">
+              {UI.consent.privacyLink}
+            </a>
+          </p>
+          <div class="flex shrink-0 gap-3">
+            <Button id="[[ event_prefix ]]-consent-reject" type="button" variant="secondary">
+              {UI.consent.reject}
+            </Button>
+            <Button id="[[ event_prefix ]]-consent-accept" type="button" variant="primary" data-track="consent_accept">
+              {UI.consent.accept}
+            </Button>
+          </div>
+        </Container>
+      </div>
+
+      <Button id="[[ event_prefix ]]-consent-reopen" type="button" variant="secondary" hidden class="fixed bottom-4 left-4 z-50">
+        {UI.consent.reopen}
+      </Button>
+
+      <script is:inline define:vars={{ seam: CONSENT_SEAM, grantedEvent: CONSENT_GRANTED_EVENT, deniedEvent: CONSENT_DENIED_EVENT }}>
+        (function () {
+          var banner = document.getElementById('[[ event_prefix ]]-consent-banner');
+          var reopen = document.getElementById('[[ event_prefix ]]-consent-reopen');
+          var acceptBtn = document.getElementById('[[ event_prefix ]]-consent-accept');
+          var rejectBtn = document.getElementById('[[ event_prefix ]]-consent-reject');
+          if (!banner || !reopen || !acceptBtn || !rejectBtn) return;
+
+          // A prompt that cannot record a choice is worse than none: without
+          // the seam, leave both hidden.
+          var consent = window[seam];
+          if (!consent) return;
+
+          function showBanner() {
+            banner.hidden = false;
+            reopen.hidden = true;
+          }
+
+          function showReopen() {
+            banner.hidden = true;
+            reopen.hidden = false;
+          }
+
+          var decision = consent.getDecision();
+          if (decision === 'granted' || decision === 'denied') showReopen();
+          else showBanner();
+
+          acceptBtn.addEventListener('click', function () {
+            consent.grant();
+            showReopen();
+          });
+
+          rejectBtn.addEventListener('click', function () {
+            consent.deny();
+            showReopen();
+          });
+
+          reopen.addEventListener('click', showBanner);
+
+          // Stays in sync if something else on the page calls the seam directly.
+          window.addEventListener(grantedEvent, showReopen);
+          window.addEventListener(deniedEvent, showReopen);
+        })();
+      </script>
+    </>
+  )
+}

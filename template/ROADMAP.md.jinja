@@ -1,0 +1,86 @@
+# Roadmap
+
+What is left before this site can launch, and what to check after. `bun run doctor`
+reports the same items it can see offline. Tick a box only when the thing is done
+and looked at, not when it is written.
+
+Decision numbers refer to `docs/decisions.md`.
+[%- if intake != 'none' %]
+
+## Intake
+
+Order matters: structure, then copy, then design, then build. `bun run doctor` lists what still blocks launch.
+
+- [ ] Sources: [% if intake == 'rebuild' %]`astro-kit audit` run and `audit/MANIFEST.md` read with the owner; findings written to `audit/findings.md`.[% else %]the owner's narrative in `spec/sources/`, moodboard images and reference sites recorded.[% endif %]
+[%- if intake == 'new' %]
+- [ ] `astro-kit capture` and `astro-kit palette` run; their output committed under `spec/references/`.
+[%- endif %]
+- [ ] `spec/sitemap.md` approved by the owner (`approvedBy` and `approvedOn` set).
+[%- if intake == 'rebuild' %]
+- [ ] Every row of `audit/url-map.md` is `keep`, `redirect` or `gone`, and the exact 301 rules are in `public/_redirects`.
+- [ ] Content source decided (decision 19) and copy moved into `spec/content/`.
+- [ ] Every audited form has a row in `spec/features.md` (`replaces`).
+[%- else %]
+- [ ] One spec file per page route, each copy line sourced; gaps are rows in `spec/questions.md`.
+[%- endif %]
+- [ ] Design direction chosen by looking (lab routes), tokens marked `approved` in `spec/design.md`, then copied into `src/styles/global.css`.
+- [ ] Every page spec `approved`, and its copy moved verbatim into the site.
+- [ ] `bun run build && bun run gate -- --production` is clean.
+- [ ] Launch: first "Before the hostname is attached" (runbook step 5), which saves the DNS record a deploy may replace. Then `astro-kit update --set route_mode=<custom_domain|zone_route>` on a branch[% if intake == 'rebuild' %]. That merge is the cutover; afterwards run `astro-kit check-map` and commit `audit/cutover-check.md`[% endif %].
+
+[%- endif %]
+
+## Before the first deploy
+
+- [ ] Decision 5: name the GitHub owner and repository, create it, push `main`. Run `bun install` first and commit `bun.lock`.
+- [ ] Decision 6: the owner names the Cloudflare account. Never take it from a cached `wrangler` or `gh` login.
+- [ ] Decision 7: the canonical host. Then `astro-kit update --set site_host=<host>`. `route_mode` waits for decision 8.
+- [ ] Decision 8: does that hostname already have a DNS record or a site behind it. This picks `custom_domain` or `zone_route`. If there is a record, export the zone and write the record down now (runbook step 5, "Before the hostname is attached"): a deploy may replace it.
+- [ ] Create the API token as the Cloudflare account owner and read the account id from the dashboard. Two permissions, not a template (runbook step 2).
+- [ ] First deploy by hand[% if route_mode != 'none' %]. `route_mode` is `[[ route_mode ]]`, so this deploy already attaches the hostname: finish decision 8 first, or set `route_mode=none` until the hostname step. Then verify[% else %], with `route_mode` still `none`, then verify[% endif %] on `*.workers.dev` (runbook steps 3 and 4). A branch preview needs the Worker to exist.
+- [ ] Attach the hostname and the apex redirect (runbook steps 5 to 7).
+- [ ] Hand deploys to CI: set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the `[[ env_prefix ]]SITE_URL` variable in GitHub, then `astro-kit update --set cloudflare_secrets_set=true` (runbook step 8).[% if cloudflare_secrets_set %] This site already answers `true`, so confirm the secrets exist before the first push.[% endif %]
+- [ ] `bun run doctor --github` shows no `cloudflare-decision` or `github-secrets` failure. Without the token a merge to `main` publishes nothing; with both secrets set it publishes even while the account decision is open, so settle that one first.
+[%- if use_keystatic %]
+- [ ] Decision 9: create the Keystatic Cloud project and set `PUBLIC_KEYSTATIC_CLOUD_PROJECT` (runbook step 10).
+[%- endif %]
+[%- if use_web3forms %]
+- [ ] Decision 10: create the Web3Forms access key for the right inbox and set `[[ env_prefix ]]WEB3FORMS_KEY`. Send a real test message and check the spam folder.
+[%- endif %]
+
+## Before launch
+
+- [ ] Replace every `Replace this` placeholder in `src/` and `public/`. `bun run doctor` counts them per file.
+- [ ] Contact page: opening text and search description in `src/data/contact-page.json`[% if use_keystatic %] (or in the admin)[% endif %].
+- [ ] Site settings: organisation name, legal name, statement, contact, address and social links in `src/data/site-settings.json`[% if use_keystatic %] (or in the admin)[% endif %].
+- [ ] Legal text (decision 13): the owner supplies privacy and terms. Then set `draft: false` and a `lastUpdated` date in both files.
+- [ ] Replace the placeholder icons: `public/favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, and check `site.webmanifest`.
+- [ ] Replace the neutral tokens in `src/styles/global.css` with the brand, and update its `@contrast` lines; `bun run check:design` computes them. Look at any text over a photo yourself.
+- [ ] Route titles and descriptions in `src/lib/seo.ts`, and the 404 and contact copy in `src/lib/ui.ts`.
+- [ ] Design source (decision 4) applied, and every page looked at on a phone and a laptop.
+[%- if use_analytics %]
+- [ ] Analytics decision (decision 11): which providers, and what the privacy text says about them. Only then set the ids as Actions variables. The banner and the scripts stay off while every id is empty.
+[%- endif %]
+- [ ] Retired URLs: if this replaces an existing site, list its indexed URLs and add exact 301s to `public/_redirects`. Set `critical_redirects` so CI fails when one disappears.
+- [ ] `bun run doctor` exits 0.
+
+## After launch
+
+- [ ] Real host answers 200 and carries no `x-robots-tag` (runbook step 7).
+- [ ] The `*.workers.dev` URL and a `preview/` branch preview answer with `x-robots-tag: noindex`.
+- [ ] `sitemap-0.xml` lists only the canonical host, and no draft, `/404` or admin route.
+- [ ] Security headers present; a fingerprinted `/_astro/` file carries `max-age=31536000, immutable` exactly once.
+- [ ] Apex redirects to the canonical host at the edge, with no second redirect at the origin.
+- [ ] Submit the sitemap in Google Search Console.
+- [ ] Run Lighthouse on the real host, mobile and desktop.
+[%- if use_keystatic %]
+- [ ] Sign in to `/keystatic/` on the real host once and save a change.
+[%- endif %]
+- [ ] Rollback rehearsed once (runbook step 14), so the first time is not during an incident.
+
+## Found along the way
+
+Things a session noticed and did not change. Newest at the bottom.
+
+| date | where | finding | suggested change |
+|---|---|---|---|

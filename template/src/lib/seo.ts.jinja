@@ -1,0 +1,350 @@
+/**
+ * Per-route SEO: the route table, URL-shape helpers and the resolution that
+ * feeds <Seo>. Pure: no astro:* imports, so bun test can load it.
+ *
+ * Every route the site renders has a row in ROUTE_SEO. A route missing from it
+ * still renders, but gets the site default title and the card of the home page.
+ * See .claude/rules/url-shape.md for the five places a route is declared.
+ */
+import { FALLBACK_SITE_URL } from './build-config.mjs';
+import { CONTACT_PAGE } from './editable-texts';
+import type { JsonLdNode } from './schema';
+import { SITE_SETTINGS } from './site-settings';
+import { UI } from './ui';
+
+export const SITE_NAME: string = SITE_SETTINGS.identity.name;
+
+/**
+ * Tags that prove ownership of the site to Search Console, Bing and the like,
+ * printed on every page. On a rebuild, copy every code the audit lists: the
+ * owner can lose access to the account once the old site is gone. Example:
+ * { name: 'google-site-verification', content: 'the code' }
+ */
+export const SITE_VERIFICATION: { name: string; content: string }[] = [];
+
+/** Size of the cards src/pages/open-graph/[...route].ts draws. */
+export const GENERATED_OG_IMAGE_WIDTH = 1200;
+export const GENERATED_OG_IMAGE_HEIGHT = 630;
+
+export interface RouteSeo {
+  title: string;
+  description: string;
+}
+
+/** scripts/check-dist-seo.mjs refuses a longer meta description. */
+export const MAX_DESCRIPTION = 160;
+
+/**
+ * A description as the meta tags carry it. The stored text stays as it was
+ * written; a longer one ends after a whole word, with an ellipsis. Never after
+ * a full stop: nothing here can tell the end of a sentence from an abbreviation.
+ * scripts/check-spec.mjs accepts this form of an approved text, so keep it.
+ */
+export function metaDescription(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= MAX_DESCRIPTION) return clean;
+  const fits = clean.slice(0, MAX_DESCRIPTION - 1);
+  const words = clean.slice(0, MAX_DESCRIPTION).replace(/\s+\S*$/, '');
+  // A text written without spaces has no word to end after. Half an emoji goes too.
+  const cut = words.length >= MAX_DESCRIPTION / 2 && words.length <= fits.length ? words : fits.replace(/[\uD800-\uDBFF]$/, '');
+  return `${cut.replace(/[\s.,;:&\u2013\u2014-]+$/, '')}\u2026`;
+}
+
+const SITE_SEO: RouteSeo = {
+  title: SITE_SETTINGS.seo.defaultTitle,
+  description: SITE_SETTINGS.seo.defaultDescription,
+};
+
+/**
+ * Keyed by normalized pathname: leading and trailing slash, root is '/'.
+ * The '/' title is the whole search title; every other title is a short page
+ * name and resolveSeo appends ` | SITE_NAME`.
+ *
+ * Every description is its own: scripts/check-dist-seo.mjs fails the deploy when
+ * two indexable pages share one, and an editor makes a legal page indexable by
+ * unticking Draft. A plain row is used as written. A page whose texts are in the
+ * admin gets its row from editableSeo(), below the table.
+ */
+export const ROUTE_SEO: Record<string, RouteSeo> = {
+  '/': SITE_SEO,
+[%- if use_blog %]
+  '/blog/': editableSeo('/blog/', { title: [UI.blog.title], description: [UI.blog.description] }, { '/': SITE_SEO }),
+[%- endif %]
+  '/privacy-policy/': legalSeo('/privacy-policy/', UI.nav.privacy, UI.legal.privacyDescription),
+  '/terms/': legalSeo('/terms/', UI.nav.terms, UI.legal.termsDescription),
+  '/404/': { title: UI.notFound.title, description: SITE_SETTINGS.seo.defaultDescription },
+};
+
+/**
+ * The row of a page whose title and description an editor may change: the first
+ * text of each list that is not empty and that no other row of `others` shows. Put the
+ * saved one first and a text of the code last. An editor can paste the text of
+ * another page, and the deploy would fail on it; the build warns instead. When
+ * every text is taken, the last one gets the path or the title added.
+ */
+export function editableSeo(
+  path: string,
+  { title, description }: Record<keyof RouteSeo, (string | null | undefined)[]>,
+  others: Record<string, RouteSeo>
+): RouteSeo {
+  const pick = (
+    field: keyof RouteSeo,
+    texts: string[],
+    shown: (route: string, text: string) => string,
+    distinct: (text: string) => string
+  ) => {
+    if (texts.length === 0) return ''; // resolveSeo() falls back to the site default
+    const rows = Object.entries(others).filter(([route]) => route !== path);
+    const taken = new Set(rows.map(([route, seo]) => shown(route, seo[field])));
+    const text = texts.find((candidate) => !taken.has(shown(path, candidate))) ?? distinct(texts.at(-1) ?? '');
+    if (text !== texts[0]) {
+      console.warn(`[seo] ${path}: another page already has the ${field} "${texts[0]}", so this page uses "${text}".`);
+    }
+    return text;
+  };
+  const filled = (texts: (string | null | undefined)[]) => texts.map((text) => metaDescription(text ?? '')).filter(Boolean);
+  const ownTitle = pick('title', filled(title), searchTitle, (text) => `${text} (${ogImageKey(path)})`);
+  return {
+    title: ownTitle,
+    description: pick(
+      'description',
+      filled(description),
+      (_, text) => metaDescription(text),
+      (text) => metaDescription(`${ownTitle}: ${text}`)
+    ),
+  };
+}
+
+/** The home texts come from the admin too, so a legal row can turn out to be their twin. */
+function legalSeo(path: string, title: string, description: string): RouteSeo {
+  return editableSeo(path, { title: [title], description: [description] }, { '/': SITE_SEO });
+}
+
+ROUTE_SEO['/contact/'] = editableSeo(
+  '/contact/',
+  {
+    title: [CONTACT_PAGE.seo?.title, UI.contact.title, UI.contact.heading],
+    description: [CONTACT_PAGE.seo?.description, UI.contact.description, CONTACT_PAGE.lead],
+  },
+  ROUTE_SEO
+);
+
+/** The home title is the whole search title; any other gets the site name after it. */
+function searchTitle(path: string, title: string): string {
+  return path === '/' ? title : `${title} | ${SITE_NAME}`;
+}
+
+/**
+ * Every path keeps a trailing slash, and the root is exactly '/'.
+ *
+ * Astro's default `build.format: 'directory'` writes /contact/index.html,
+ * which Cloudflare serves at /contact/, and @astrojs/sitemap lists the same
+ * form. A canonical without the slash would point search engines at a URL
+ * that only exists as a redirect.
+ */
+export function normalizePath(pathname: string): string {
+  if (!pathname || pathname === '/') return '/';
+  const withLeading = pathname.startsWith('/') ? pathname : `/${pathname}`;
+  const [pathOnly] = withLeading.split([% raw %]/[?#]/[% endraw %]);
+  const clean = pathOnly || '/';
+  return clean.endsWith('/') ? clean : `${clean}/`;
+}
+
+/** The site origin without a trailing slash. Astro.site is built from the one env var. */
+export function resolveOrigin(site?: URL | string): string {
+  const raw = site ? String(site) : FALLBACK_SITE_URL;
+  return raw.replace(/\/+$/, '');
+}
+
+/** Turns a root-relative path into an absolute URL on the resolved origin. */
+export function absoluteUrl(path: string, site?: URL | string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${resolveOrigin(site)}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+/**
+ * The card file name for a route: both slashes stripped, and '/' is 'home'.
+ * Written as an explicit replace on purpose: a slice that drops one character
+ * from each end clips a real letter on an unslashed path, the build still
+ * passes, and every social preview 404s. src/pages/open-graph/[...route].ts
+ * calls this same function, so the two can never disagree.
+ */
+export function ogImageKey(path: string): string {
+  if (path === '/' || path === '') return 'home';
+  return path.replace(/^\/|\/$/g, '');
+}
+
+/** Root-relative path of a route's own generated card, or null when it has none. */
+export function generatedOgImagePath(path: string): string | null {
+  const normalized = normalizePath(path);
+  if (!ROUTE_SEO[normalized]) return null;
+  return `/open-graph/${ogImageKey(normalized)}.png`;
+}
+
+/**
+ * A date from content, as search engines read it: `2026-01-31`, or a time with
+ * its zone, `2026-01-31T08:00:00+07:00`. A time without a zone keeps only its
+ * day, because a crawler would read it in its own zone. Anything else is
+ * undefined, so a bad date is left out instead of guessed.
+ *
+ * A Date keeps only its day. YAML turns an unquoted `2026-01-31T08:00:00` into
+ * one as if it were UTC, and nothing in the Date says that no zone was given.
+ * To publish the time, quote it in the front matter, with its zone.
+ */
+export function machineDate(value: string | Date | null | undefined): string | undefined {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? undefined : value.toISOString().slice(0, 10);
+  }
+  const text = value?.trim() ?? '';
+  const [, day, time] = /^(\d{4}-\d{2}-\d{2})(?:[T ](.+))?$/.exec(text) ?? [];
+  const midnight = new Date(`${day}T00:00:00Z`);
+  // JavaScript rolls 2026-02-30 over to March instead of refusing it.
+  if (!day || Number.isNaN(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return undefined;
+  if (!time || !/^\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(time)) return day;
+  return Number.isNaN(Date.parse(`${day}T${time}`)) ? day : `${day}T${time}`;
+}
+
+export type OgType = 'website' | 'article';
+
+/** One step of the trail to a page. */
+export interface Crumb {
+  label: string;
+  /** Path with a trailing slash. */
+  href: string;
+}
+
+/** What makes a page an article. Only what the page also shows to a visitor. */
+export interface ArticleInput {
+  /** The visible heading, not the search title. */
+  headline: string;
+  publishedDate?: string | Date | null;
+  /** Left out when it is before publishedDate. */
+  modifiedDate?: string | Date | null;
+  /** The people named as authors, with a page about each when there is one. Defaults to the organisation. */
+  authors?: { name: string; url?: string }[];
+  /** The category, for article:section. */
+  section?: string | null;
+}
+
+export interface SeoInput {
+  // An empty text or null counts as not given, so the value of a cleared admin
+  // field can be passed as it is.
+  /** Used as given, without the site-name suffix. */
+  title?: string | null;
+  /** Cut to MAX_DESCRIPTION. */
+  description?: string | null;
+  /** Root-relative path or absolute URL for og:image. shareImage() in ./share-image returns all four. */
+  image?: string | null;
+  imageAlt?: string | null;
+  imageWidth?: number;
+  imageHeight?: number;
+  /** Emits `noindex, nofollow`, no canonical and no og:url. */
+  noindex?: boolean;
+  /** Overrides the canonical path. Defaults to the current pathname. */
+  canonicalPath?: string;
+  /** Defaults to 'article' when `article` is given, otherwise 'website'. */
+  ogType?: OgType;
+  /** The article this page is: adds the article meta tags and an Article node. */
+  article?: ArticleInput;
+  /** The trail to this page, home first and this page last. Show the same list with <Breadcrumbs>. */
+  crumbs?: readonly Crumb[];
+  /** Any other JSON-LD node of this page. It joins the page's one graph. */
+  schema?: readonly JsonLdNode[];
+}
+
+export interface ResolvedArticle {
+  headline: string;
+  published?: string;
+  modified?: string;
+  authors: { name: string; url?: string }[];
+  section?: string;
+  /** The page's own photo. A generated card is a picture of the title, so it is not one. */
+  image?: string;
+}
+
+export interface ResolvedSeo {
+  title: string;
+  description: string;
+  /** Normalized pathname with a trailing slash. */
+  path: string;
+  /** Absolute canonical URL. */
+  canonical: string;
+  origin: string;
+  /** False on a noindex page, which then emits no canonical and no og:url. */
+  indexable: boolean;
+  robots: string;
+  ogType: OgType;
+  ogImage?: string;
+  ogImageAlt?: string;
+  ogImageWidth?: number;
+  ogImageHeight?: number;
+  article?: ResolvedArticle;
+}
+
+function resolveArticle(input: ArticleInput, image: string | undefined, origin: string): ResolvedArticle {
+  const published = machineDate(input.publishedDate);
+  const modified = machineDate(input.modifiedDate);
+  // Two times are compared as moments. A day has no time, so then the days
+  // decide, and a change on the day of publication stays.
+  const timed = [published, modified].every((date) => date?.includes('T'));
+  const moment = (date = '') => Date.parse(timed ? date : date.slice(0, 10));
+  const outdated = moment(modified) < moment(published);
+  return {
+    headline: input.headline.trim(),
+    published,
+    modified: outdated ? undefined : modified,
+    authors: (input.authors ?? [])
+      .filter((author) => author.name.trim())
+      .map((author) => ({ name: author.name.trim(), ...(author.url ? { url: absoluteUrl(author.url, origin) } : {}) })),
+    section: input.section?.trim() || undefined,
+    image,
+  };
+}
+
+/**
+ * Resolves everything <head> needs for one route. Never throws and never
+ * returns an empty title or description.
+ */
+export function resolveSeo(pathname: string, input: SeoInput = {}, site?: URL | string): ResolvedSeo {
+  const origin = resolveOrigin(site);
+  const path = normalizePath(input.canonicalPath ?? pathname);
+  const route = ROUTE_SEO[path];
+
+  let title: string;
+  if (input.title?.trim()) title = input.title.trim();
+  else if (path === '/') title = SITE_SETTINGS.seo.defaultTitle;
+  else if (route) title = searchTitle(path, route.title);
+  else title = SITE_SETTINGS.seo.defaultTitle;
+
+  const description = metaDescription(
+    input.description?.trim() || route?.description || SITE_SETTINGS.seo.defaultDescription
+  );
+
+  // A page outside ROUTE_SEO, such as an article without a photo, shows the home card.
+  const cardRoute = route ? path : '/';
+  const generated = generatedOgImagePath(cardRoute);
+  const ownImage = input.image?.trim() || undefined;
+  const imagePath = ownImage ?? generated ?? undefined;
+  const usingGenerated = !ownImage && generated !== null;
+  const indexable = !input.noindex;
+
+  return {
+    title,
+    description,
+    path,
+    canonical: `${origin}${path}`,
+    origin,
+    indexable,
+    robots: indexable
+      ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+      : 'noindex, nofollow',
+    ogType: input.ogType ?? (input.article ? 'article' : 'website'),
+    ogImage: imagePath ? absoluteUrl(imagePath, origin) : undefined,
+    ogImageAlt: imagePath ? (input.imageAlt?.trim() || (ownImage || route ? title : SITE_SETTINGS.seo.defaultTitle)) : undefined,
+    ogImageWidth: usingGenerated ? GENERATED_OG_IMAGE_WIDTH : ownImage ? input.imageWidth : undefined,
+    ogImageHeight: usingGenerated ? GENERATED_OG_IMAGE_HEIGHT : ownImage ? input.imageHeight : undefined,
+    article: input.article
+      ? resolveArticle(input.article, ownImage ? absoluteUrl(ownImage, origin) : undefined, origin)
+      : undefined,
+  };
+}

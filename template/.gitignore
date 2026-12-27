@@ -1,0 +1,37 @@
+# build output and generated types
+dist/
+.astro/
+
+# dependencies
+node_modules/
+
+# logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+bun-debug.log*
+
+# environment variables: names live in .env.example, values never in git
+.env
+.env.production
+.dev.vars
+
+.DS_Store
+
+# Claude Code worktrees hold a full second checkout, so without this line
+# `git add -A` would commit a copy of the repository into the repository.
+.claude/worktrees/
+.claude/settings.local.json
+
+# wrangler local state (dev server, build cache)
+.wrangler/
+
+# browser automation snapshots
+.playwright-mcp/
+
+# keys and certificates, in case one is ever generated at the repo root
+*.pem
+*.key
+
+# content-addressed tool cache, hash-named files and nothing readable
+.cache/

@@ -1,0 +1,30 @@
+/**
+ * The Web3Forms contract and pure validators. No field list lives here: the
+ * form component owns its own fields. Pure on purpose, so a unit test needs no
+ * browser and the module is safe in a client bundle.
+ */
+
+export const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** True when the value has content once trimmed, so a field of spaces reads as unfilled. */
+export function isRequiredFieldFilled(value: string | null | undefined): boolean {
+  return Boolean(value && value.trim().length > 0);
+}
+
+/** A shape check only, never a deliverability check. */
+export function isValidEmail(value: string | null | undefined): boolean {
+  return Boolean(value && EMAIL_PATTERN.test(value.trim()));
+}
+
+/**
+ * Built only from values the form submits. A subject stored as a config string
+ * with a placeholder builds clean, deploys clean, and reaches the inbox as
+ * literal braces. Line breaks are collapsed so a pasted name cannot break the
+ * mail header, and the name is capped so one subject stays one line.
+ */
+export function buildContactSubject(siteName: string, name: string): string {
+  const who = name.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Unknown';
+  return `Website contact - ${who} (${siteName.trim()})`;
+}

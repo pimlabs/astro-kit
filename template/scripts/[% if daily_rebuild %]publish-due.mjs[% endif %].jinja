@@ -1,0 +1,85 @@
+/**
+ * Decides whether the daily rebuild has anything to publish: an entry whose
+ * date, in one of the fields publish_date_fields lists, falls after <since>
+ * and no later than <now>. Managed by astro-kit.
+ *
+ * Usage: bun scripts/publish-due.mjs <since> [now]
+ *
+ * It reads the files under src/ as text, so it runs before `bun install`. A
+ * date-only value counts as midnight UTC, which is how `new Date('2026-11-12')`
+ * reads it. A due draft only costs one extra build.
+ *
+ * Exit codes:
+ *   0  something is due; the due entries are printed
+ *   1  nothing is due
+ *   2  it cannot decide: a time it was given does not parse, src/ cannot be
+ *      read, or no file under src/ carries any of the fields. A check that
+ *      sees nothing must never report "nothing due".
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, extname, join, relative } from 'node:path';
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = join(SCRIPT_DIR, '..');
+const SRC_DIR = join(REPO_ROOT, 'src');
+
+const FIELDS = [[ publish_date_fields | tojson ]];
+const EXTENSIONS = new Set(['.md', '.mdx', '.mdoc', '.markdown', '.yaml', '.yml', '.json']);
+const SKIP_DIRS = new Set(['node_modules', 'dist']);
+const DATE = String.raw`\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?`;
+const FIELD_VALUE = new RegExp(String.raw`(?:^|[\s{,])["']?(${FIELDS.join('|')})["']?\s*:\s*["']?(${DATE})`, 'gm');
+
+function parseTime(text) {
+  const iso = text.trim().replace(' ', 'T').replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+  const t = new Date(iso).getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
+/** Content files under `dir`. Dot entries are skipped and symlinks are not followed. */
+function* contentFiles(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) yield* contentFiles(path);
+    else if (entry.isFile() && EXTENSIONS.has(extname(entry.name).toLowerCase())) yield path;
+  }
+}
+
+const [sinceArg, nowArg] = process.argv.slice(2);
+const since = sinceArg ? parseTime(sinceArg) : null;
+const now = nowArg ? parseTime(nowArg) : Date.now();
+if (since === null || now === null) {
+  console.error('Usage: bun scripts/publish-due.mjs <since> [now], each an ISO 8601 time such as 2026-11-11T01:17:00Z.');
+  process.exit(2);
+}
+
+let dated = 0;
+const due = [];
+try {
+  for (const path of contentFiles(SRC_DIR)) {
+    for (const [, field, value] of readFileSync(path, 'utf8').matchAll(FIELD_VALUE)) {
+      const t = parseTime(value);
+      if (t === null) continue;
+      dated++;
+      if (t > since && t <= now) due.push(`${relative(REPO_ROOT, path)}: ${field} ${value}`);
+    }
+  }
+} catch (err) {
+  console.error(`Could not read src/: ${err instanceof Error ? err.message : err}`);
+  process.exit(2);
+}
+
+const span = `${new Date(since).toISOString()} and ${new Date(now).toISOString()}`;
+if (dated === 0) {
+  console.error(
+    `No file under src/ carries a date in ${FIELDS.join(', ')}. Set publish_date_fields in .astro-kit.yml to the fields this site publishes by.`,
+  );
+  process.exit(2);
+}
+if (due.length === 0) {
+  console.log(`Nothing is due between ${span}.`);
+  process.exit(1);
+}
+console.log(`Due between ${span}:`);
+for (const line of due) console.log(`  ${line}`);

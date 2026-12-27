@@ -1,0 +1,57 @@
+# Redirects for Workers Static Assets. Cloudflare parses this file and never
+# serves it, so it does not appear in dist/ as a public URL. It lives in
+# public/ so Astro copies it into dist/ unchanged; CI asserts it arrived.
+#
+# The starter has no history, so no retired URL is listed. Format, one rule a
+# line:
+#
+#   /old-path/                    /new-path/                   301
+#
+# Rules for adding one:
+#
+# - EXACT RULES, NEVER A SPLAT. Write every retired path out one at a time.
+#   An exact match cannot accidentally catch a future slug that merely looks
+#   similar; a splat forwards /anything-at-all and turns a clean 404 into a
+#   redirect to a different clean 404, which is worse for a crawler.
+# - Both the slashed and the unslashed form are listed, because neither is a
+#   static asset, so `html_handling` never sees them and cannot normalise them.
+# - FIRST MATCH WINS, so a catch-all stays last.
+# - A self-referential rule is REJECTED by Cloudflare while the deploy still
+#   succeeds: `html_handling` strips `/index` and `.html`, so a rewrite target
+#   can fold back onto its own source pattern. `wrangler dev` prints the valid
+#   and invalid rule counts on boot; that line is the only place the rejection
+#   appears.
+# - After launch every route rename is an exact 301 here, written in the same
+#   commit, because someone may have linked to the old path.
+[%- if use_keystatic %]
+
+# ---------------------------------------------------------------------------
+# Keystatic admin fallback, status 200 (a rewrite, not a redirect: the URL in
+# the address bar has to survive or the admin's router loses its place).
+#
+# The admin is a React SPA whose routes are enumerated at build time by
+# getStaticPaths(). An entry created through the UI has no page on disk until
+# the next build, and this rule is what makes a hard reload of that URL land
+# on the app instead of the 404 page.
+#
+# WRITTEN AS TWO PLACEHOLDER RULES, NOT AS `/keystatic/* /keystatic/index.html 200`.
+# That obvious form is REJECTED by Cloudflare, which is easy to miss because
+# the deploy still succeeds:
+#
+#   Found 1 invalid redirect rule:
+#   Infinite loop detected in this rule and has been ignored.
+#
+# The loop is real. `html_handling` strips `/index` and `.html` from a URL, so
+# the rewrite target is normalised back to /keystatic/, which matches the splat
+# again. Targeting /keystatic/ directly loops for the same reason: a splat
+# matches zero characters, so the destination matches its own source pattern.
+#
+# The two rules below cannot loop, because the destination /keystatic/ has no
+# segment after the slash and so matches neither `:section` nor `:section/*`.
+# `wrangler dev` prints the rule count on boot; expect 0 invalid.
+#
+# MUST STAY LAST: the first matching line wins.
+# ---------------------------------------------------------------------------
+/keystatic/:section           /keystatic/                  200
+/keystatic/:section/*         /keystatic/                  200
+[%- endif %]

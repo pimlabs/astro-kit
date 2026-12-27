@@ -1,0 +1,132 @@
+# Developing in Claude Code cloud sessions
+
+Managed by astro-kit. A cloud session runs on a fresh Ubuntu VM with this repository
+cloned and nothing else: no laptop files, no `.env`, no cached logins. The repo makes
+itself usable through one SessionStart hook. This page covers the one-time setup,
+what the session can and cannot do, and how the owner sees the result.
+
+Facts marked **unverified** were not confirmed against a live session when this was
+written. Try them once before relying on them.
+
+## What the repo already does
+
+| piece | what it does |
+|---|---|
+| `.claude/settings.json` | Registers a `SessionStart` hook for `startup` and `resume`, runs `bash "$CLAUDE_PROJECT_DIR/scripts/claude-cloud-setup.sh"`, and denies deploys, logins and secrets in every session |
+| `scripts/claude-cloud-setup.sh` | Exits at once unless `CLAUDE_CODE_REMOTE` is `true`. In the cloud it installs bun [[ bun_version ]] from npm, puts it on `PATH` through `$CLAUDE_ENV_FILE`, runs `bun install --frozen-lockfile`, and copies `.env.example` to `.env` |
+| `.claude/rules/`, `AGENTS.md` | Committed, so they carry over and load as usual |
+
+Hooks in `.claude/settings.json` load **only in a session with one repository**. In a
+multi-repo session the hook does not run and you install by hand.
+
+Not carried over: `~/.claude`, `.claude/settings.local.json`, user-scope MCP servers, and
+plugins. The Playwright and Chrome DevTools MCP plugins are absent, which is fine: they
+are not to be used here (see "Seeing the result").
+
+## One-time setup
+
+1. **Install the Claude GitHub App on the repository owner** (decision 14). The App is
+   installed on the user or organisation that owns the repository, with access to this
+   repository. Without it a session cannot clone. It is also required for the diff view's
+   Auto-fix toggle.
+2. **Create the environment** at claude.ai/code (environment dialog) and select this repository.
+3. **Network access.** The default level, Trusted, reaches `registry.npmjs.org`, GitHub,
+   and Google Fonts, which is everything `bun install` and the build need. It does **not**
+   reach `bun.sh` (the setup script installs bun from npm instead) or
+   `api.web3forms.com`. To test the live contact form from a session, choose Custom,
+   add `api.web3forms.com`, and tick "Also include default list of common package
+   managers" so npm keeps working. Allowlists are per environment.
+4. **Environment variables.** Set nothing sensitive, see below. If a build must not report
+   to analytics from a session, add `[[ env_prefix ]]ANALYTICS_OFF=1`.
+   `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` raise the default 2 and maximum 10
+   minute limits on a slow command.
+5. **No setup script is needed** in the environment dialog. The hook does the work. A
+   setup script (which runs as root and is cached) would only save the bun install time.
+
+## Never put these in the cloud environment
+
+- **No real analytics ids.** Anyone who uses the environment can read its variables and
+  setup script, and a build with real ids reports into the real property.
+- **No `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID`.** A cloud session must not need
+  them: deploys run only from GitHub Actions. There is no `wrangler login` in the VM
+  either.
+- **No `GH_TOKEN` or `GITHUB_TOKEN`.** Leave them unset; the platform's proxy substitutes
+  credentials for GitHub.
+- No Web3Forms key you would mind exposing to everyone with the environment. The key is
+  public by design, but keep test inboxes separate from the real one.
+
+## Seeing the result
+
+A cloud VM has no documented public port or preview URL, so the owner cannot open
+`bun run dev` from outside. A pull request alone runs no CI, so it costs no minutes. The
+loop is a `preview/` branch:
+
+1. The session commits to its branch and opens a pull request, as for any change
+   (the platform pushes the session branch; `git push` to `main` is denied).
+2. When the owner asks to see it, the session pushes the same commit to a preview branch:
+   `git push origin HEAD:preview/<name>`. To show several changes together, the owner names
+   a bundle and the session merges them into it with `git merge --no-ff`, never a rebase.
+3. CI builds and uploads a `noindex` preview on `*.workers.dev`, analytics off, at a URL that
+   stays the same for that branch. The URL is in the run summary and in a commit status whose
+   name starts with `preview:`. For a single change the pushed commit is the pull request's
+   head, so `gh pr checks` lists it; for a bundle, read
+   `gh api repos/{owner}/{repo}/commits/preview/<name>/statuses`.
+4. The owner opens that URL, or reviews the diff view. Every later push to the preview branch
+   updates the same URL.
+
+The deploy job starts only for a push GitHub records as a person's, not a bot's. If the run
+builds and stops with no preview, the push arrived as a bot: the owner pushes the branch
+instead.
+
+This needs the first production deploy to have happened, because a preview uploads a version
+to an existing Worker (runbook steps 3 and 8). Before that the preview step is skipped, and
+the session should say so plainly.
+
+Rendering a page inside the session:
+
+```sh
+bun run build && (bun run preview &) && sleep 3
+curl -s http://localhost:4321/ | head -40
+```
+
+or a Playwright script with `chromium.launch({ headless: true })`. **Never a browser MCP
+tool.** Whether Playwright's Chromium and its system libraries exist on the VM, and whether
+its download is reachable at Trusted, is **unverified**: try it once.
+
+`bun run preview:worker` (Cloudflare's asset router on `localhost:8787`) needs no login and
+works in the VM.[% if use_keystatic %] The admin at `/keystatic/` under `bun run dev` edits local files there, but only the VM can reach it.[% endif %]
+
+## What cannot work in a cloud session
+
+| thing | why |
+|---|---|
+| Deploying, previews from the session itself, `wrangler` against an account | No credentials, by design |
+| Anything needing the owner's accounts | No logins in the VM[% if use_keystatic %], including the Keystatic Cloud sign-in[% endif %] |
+| Opening the dev server from outside | No documented ingress |
+| Calling `api.web3forms.com` | Blocked at the default network level until allowed |
+| Browser MCP tools, plugins, user-level skills | Not carried into the VM |
+
+## Limits worth knowing
+
+- **bun before 1.4.0** mis-encodes the cloud proxy's credentials and every request gets a
+  401, which reads like a broken registry. Keep `bun_version` at 1.4.0 or later. Whether the
+  bun preinstalled on the VM is already fixed is **unverified**, which is why the script
+  installs its own.
+- The install is bounded to 300 seconds so a proxy hang cannot stall the session start;
+  the hook timeout default is 600 seconds.
+- The script installs bun with a user-level npm prefix (`~/.local`), so it needs no root.
+  Whether that succeeds in every VM image is **unverified**.
+- VM size is about 4 vCPU, 16 GB RAM and 30 GB disk (approximate). An Astro build fits.
+- Idle sessions are reclaimed; reopening provisions a new VM, which is why the hook also
+  runs on `resume`.
+- Parallel sessions multiply quota use.
+- Commits made by a session may carry a `Claude-Session:` trailer. `attribution.sessionUrl`
+  is `false` in `.claude/settings.json` to omit it, and `attribution.commit` and
+  `attribution.pr` are empty.
+
+## Moving between laptop and cloud
+
+- Laptop to cloud: `claude --cloud "task"` clones the GitHub remote at the current branch, so
+  push first. Uncommitted changes are not sent.
+- Cloud to laptop: `claude --teleport <id>` needs a clean working tree, the same repository,
+  the branch pushed, and the same claude.ai account.

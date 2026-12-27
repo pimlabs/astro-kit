@@ -1,0 +1,62 @@
+---
+/**
+ * Placeholder home page. Every line of copy here is a "Replace this" marker
+ * that `bun run doctor` counts, so nothing about the organisation is invented.
+ * Keep the hero CTA's data-track attributes: they feed the cta_click event.
+ */
+import Button from '../components/Button.astro';
+import Section from '../components/Section.astro';
+import Layout from '../layouts/Layout.astro';
+import { HEADER_CTA } from '../lib/nav';
+
+const cards = [
+  { id: 'one', title: 'Replace this card title' },
+  { id: 'two', title: 'Replace this card title' },
+  { id: 'three', title: 'Replace this card title' },
+];
+---
+
+<Layout>
+  <Section id="hero" aria-labelledby="hero-heading">
+    <div class="max-w-text">
+      <h1 id="hero-heading" class="text-display">
+        Replace this headline with one sentence that says what the site offers and to whom.
+      </h1>
+      <p class="mt-6 text-lead text-muted">
+        Replace this paragraph with two or three sentences that expand the headline.
+      </p>
+      <div class="mt-8">
+        <Button href="/contact/" data-track="cta_click" data-track-placement="home-hero">
+          {HEADER_CTA.label}
+        </Button>
+      </div>
+    </div>
+  </Section>
+
+  <Section id="highlights" tone="surface" aria-labelledby="highlights-heading">
+    <h2 id="highlights-heading" class="text-heading">Replace this section heading</h2>
+    <ul class="mt-10 grid gap-6 md:grid-cols-3">
+      {
+        cards.map((card) => (
+          <li class="border border-border bg-background p-6">
+            <h3 class="text-title">{card.title}</h3>
+            <p class="mt-3 text-body text-muted">
+              Replace this paragraph with one or two sentences about this point.
+            </p>
+          </li>
+        ))
+      }
+    </ul>
+  </Section>
+
+  <Section id="closing" tone="inverse" aria-labelledby="closing-heading">
+    <div class="max-w-text">
+      <h2 id="closing-heading" class="text-heading">
+        Replace this closing line with the next step you want a visitor to take.
+      </h2>
+      <div class="mt-8">
+        <Button href="/contact/" variant="secondary">{HEADER_CTA.label}</Button>
+      </div>
+    </div>
+  </Section>
+</Layout>

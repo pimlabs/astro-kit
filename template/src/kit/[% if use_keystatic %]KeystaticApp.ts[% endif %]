@@ -1,0 +1,48 @@
+// The one job of this module: give `client:only="react"` something to import.
+//
+// `@keystatic/astro/ui` exports `makePage(config)`, a FACTORY, not a component.
+// A value produced by a function call has no import statement for Astro to
+// resolve a client entrypoint from, so `client:only` on it fails the build with
+// `NoMatchingImport: Could not render "Keystatic"`. Holding the call here gives
+// the directive a real module to point at.
+//
+// Mounting by hand from an inline `<script>` looks like it avoids the problem
+// and does not: in dev, the React plugin instruments modules with Fast Refresh
+// and Astro injects its preamble only for real islands, so the admin dies on
+// `$RefreshSig$ is not defined`. Production never shows it.
+import { makePage } from '@keystatic/astro/ui';
+import { createElement as h, useEffect } from 'react';
+import keystaticConfig from '../../keystatic.config';
+import { readPreview, type BranchPreview } from './branch-preview';
+
+const Admin = makePage(keystaticConfig);
+
+const NOTES = {
+  live: '',
+  ready: 'Every save takes a few minutes to reach the preview. Just saved for the first time? Then the preview may still say that nothing is there: wait a little and reload it.',
+  none: 'A save on this branch gets no preview. Only a branch whose name starts with content/ does, and a branch made in this admin has such a name.',
+  unset: 'The link to previews is not set up. Ask a developer to run: astro-kit update --set workers_subdomain=<name>',
+};
+
+/** The page behind the Preview button. See ./branch-preview.ts. */
+function Preview({ branch, live, preview, state }: BranchPreview) {
+  useEffect(() => {
+    if (state === 'live') window.location.replace(live);
+  }, [state, live]);
+  if (state === 'live') return null;
+  return h(
+    'main',
+    { style: { maxWidth: '36rem', margin: '4rem auto', padding: '0 1rem', font: '1rem/1.6 system-ui, sans-serif' } },
+    h('h2', null, 'Preview'),
+    h('p', null, 'Branch: ', h('strong', null, branch)),
+    h('p', null, NOTES[state]),
+    preview && h('p', null, h('a', { href: preview }, 'Open the preview of this branch')),
+    h('p', null, h('a', { href: live }, 'Open the live page'))
+  );
+}
+
+/** Read once, like Keystatic's own router: the button opens this in a tab of its own. */
+const preview = readPreview(window.location.href);
+
+export const Keystatic = () => (preview ? h(Preview, preview) : h(Admin));
+export default Keystatic;

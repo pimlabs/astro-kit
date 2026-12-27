@@ -1,0 +1,85 @@
+// Asserts that every file the Keystatic admin owns can actually be opened by
+// the Keystatic admin. Managed by astro-kit.
+//
+// The site reads its data files as plain JSON/YAML imports, so a file can
+// carry a key no Keystatic schema declares while the build stays green,
+// `astro check` stays clean and every page renders. The reader refuses such a
+// file, so the admin cannot open it, and had it opened, the first save would
+// have dropped the key. The admin is the only place the drift shows, and no
+// other check opens it. This one does.
+//
+// Run with bun, not node: it imports keystatic.config.ts directly, and the
+// config and its modules are TypeScript.
+//
+//   bun scripts/check-keystatic-data.mjs
+//
+// Exit 0 everything reads. 1 something does not. 2 the check itself could not
+// run, so a broken harness can never be mistaken for a passing one.
+
+import { createReader } from '@keystatic/core/reader';
+
+let config;
+try {
+  config = (await import('../keystatic.config.ts')).default;
+} catch (error) {
+  console.error(`Could not load keystatic.config.ts: ${error.message}`);
+  process.exit(2);
+}
+
+const singletons = Object.keys(config.singletons ?? {});
+const collections = Object.keys(config.collections ?? {});
+
+if (singletons.length === 0 && collections.length === 0) {
+  console.error('The config declares no singletons and no collections. Refusing to report success.');
+  process.exit(2);
+}
+
+const reader = createReader(process.cwd(), config);
+const failures = [];
+let read = 0;
+
+for (const key of singletons) {
+  try {
+    const entry = await reader.singletons[key].read();
+    if (entry === null) {
+      failures.push(`singleton "${key}": no readable file at ${config.singletons[key].path}`);
+    } else {
+      read++;
+    }
+  } catch (error) {
+    failures.push(`singleton "${key}": ${error.message.replace(/\s+/g, ' ').trim()}`);
+  }
+}
+
+for (const key of collections) {
+  let slugs;
+  try {
+    slugs = await reader.collections[key].list();
+  } catch (error) {
+    failures.push(`collection "${key}": could not be listed, ${error.message}`);
+    continue;
+  }
+  for (const slug of slugs) {
+    try {
+      const entry = await reader.collections[key].read(slug);
+      if (entry === null) failures.push(`collection "${key}", entry "${slug}": unreadable`);
+      else read++;
+    } catch (error) {
+      failures.push(`collection "${key}", entry "${slug}": ${error.message.replace(/\s+/g, ' ').trim()}`);
+    }
+  }
+}
+
+if (failures.length > 0) {
+  console.error('The Keystatic admin cannot open these entries:\n');
+  for (const failure of failures) console.error(`  ${failure}`);
+  console.error(
+    '\nAn undeclared key means the file carries something no field describes: either add the\n' +
+      'field to its schema in the Keystatic config, or remove the key from the data file. Check\n' +
+      'which one the site actually renders before choosing.\n'
+  );
+  process.exit(1);
+}
+
+console.log(`OK: all ${read} Keystatic entries open cleanly (${singletons.length} singletons, ${collections.length} collections).`);
+process.exit(0);

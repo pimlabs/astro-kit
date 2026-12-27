@@ -1,0 +1,96 @@
+---
+/**
+ * /contact. Every contact detail renders only when it is set in site
+ * settings, so an unfilled site shows the heading and the placeholder lead
+ * rather than an empty label.
+ [%- if use_web3forms %]
+ *
+ * The Web3Forms access key is read here, at build time, and passed to the
+ * island as a prop. An empty key still builds: the form renders disabled.
+ * Web3Forms sends one email to one recipient per key and cannot route, so the
+ * only record of a message is that email.
+ [%- endif %]
+ */
+import Layout from '../layouts/Layout.astro';
+import Section from '../components/Section.astro';
+[%- if use_whatsapp %]
+import WhatsAppLink from '../components/WhatsAppLink.astro';
+[%- endif %]
+[%- if use_web3forms %]
+import ContactForm from '../components/ContactForm';
+[%- endif %]
+[%- if use_web3forms %]
+import { SITE_NAME } from '../lib/seo';
+[%- endif %]
+import { CONTACT_PAGE } from '../lib/editable-texts';
+import { SITE_SETTINGS } from '../lib/site-settings';
+import { UI } from '../lib/ui';
+
+const { email, phone } = SITE_SETTINGS.contact;
+const addressLines = SITE_SETTINGS.address.lines;
+const phoneHref = phone ? `tel:${phone.replace(/[^\d+]/g, '')}` : undefined;
+const hasDetails = Boolean(email || phone || addressLines.length > 0);
+[%- if use_web3forms %]
+const accessKey = (import.meta.env.[[ env_prefix ]]WEB3FORMS_KEY ?? '').trim();
+[%- endif %]
+---
+
+<Layout>
+  <Section id="contact" width="text">
+    <h1 class="text-display text-foreground">{UI.contact.heading}</h1>
+    {CONTACT_PAGE.lead && <p class="mt-6 text-lead text-muted">{CONTACT_PAGE.lead}</p>}
+
+    {
+      hasDetails && (
+        <dl class="mt-10">
+          {email && (
+            <div class="border-t border-border py-4">
+              <dt class="text-small text-muted">{UI.contact.email}</dt>
+              <dd class="mt-1 text-body">
+                <a
+                  href={`mailto:${email}`}
+                  data-track="email_click"
+                  data-track-placement="contact"
+                  class="focus-ring text-foreground underline underline-offset-4"
+                >
+                  {email}
+                </a>
+              </dd>
+            </div>
+          )}
+          {phone && phoneHref && (
+            <div class="border-t border-border py-4">
+              <dt class="text-small text-muted">{UI.contact.phone}</dt>
+              <dd class="mt-1 text-body">
+                <a href={phoneHref} class="focus-ring text-foreground underline underline-offset-4">
+                  {phone}
+                </a>
+              </dd>
+            </div>
+          )}
+          {addressLines.length > 0 && (
+            <div class="border-t border-border py-4">
+              <dt class="text-small text-muted">{UI.contact.address}</dt>
+              <dd class="mt-1 text-body">
+                {addressLines.map((line) => (
+                  <span class="block">{line}</span>
+                ))}
+              </dd>
+            </div>
+          )}
+        </dl>
+      )
+    }
+[%- if use_whatsapp %]
+
+    <WhatsAppLink placement="contact" class="mt-10" />
+[%- endif %]
+[%- if use_web3forms %]
+
+    <h2 class="mt-16 text-title text-foreground">{UI.contact.formHeading}</h2>
+    <div class="mt-6">
+      <ContactForm client:visible accessKey={accessKey} siteName={SITE_NAME} strings={UI.form} />
+    </div>
+[%- endif %]
+  </Section>
+</Layout>

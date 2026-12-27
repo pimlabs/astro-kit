@@ -1,0 +1,74 @@
+---
+/**
+ * The site header: a text wordmark, the primary navigation and one CTA.
+ *
+ * NO JAVASCRIPT. Below `sm` the navigation is a native <details> disclosure on
+ * its own row under the bar, so it pushes the page down instead of covering
+ * it; at `sm` and up it is an inline list. The CTA stays in the bar at every
+ * width. With an empty PRIMARY_NAV (the starter's state) neither navigation is
+ * rendered and the header is the wordmark and the CTA.
+ *
+ * The wordmark is text (SITE_NAME) until a logo file exists.
+ */
+import Button from './Button.astro';
+import Container from './Container.astro';
+import { HEADER_CTA, PRIMARY_NAV } from '../lib/nav';
+import { SITE_NAME } from '../lib/seo';
+import { UI } from '../lib/ui';
+
+const hasNav = PRIMARY_NAV.length > 0;
+---
+
+<header class="border-b border-border bg-background text-foreground">
+  <Container class="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
+    <a href="/" class="focus-ring text-title text-foreground no-underline">{SITE_NAME}</a>
+
+    {
+      hasNav && (
+        <nav aria-label={UI.nav.menu} class="ml-auto hidden sm:block">
+          <ul class="flex flex-wrap items-center gap-x-6 gap-y-2 text-body">
+            {PRIMARY_NAV.map((item) => (
+              <li>
+                <a href={item.href} data-track={item.track} class="focus-ring text-foreground">
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )
+    }
+
+    <div class:list={[hasNav ? 'ml-auto sm:ml-0' : 'ml-auto']}>
+      <Button href={HEADER_CTA.href} data-track={HEADER_CTA.track} data-track-placement="header">
+        {HEADER_CTA.label}
+      </Button>
+    </div>
+
+    {
+      hasNav && (
+        <details class="basis-full sm:hidden">
+          <summary class="focus-ring flex min-h-12 cursor-pointer list-none items-center text-body text-foreground">
+            {UI.nav.menu}
+          </summary>
+          <ul class="flex flex-col gap-4 border-t border-border py-4 text-body">
+            {PRIMARY_NAV.map((item) => (
+              <li>
+                <a href={item.href} data-track={item.track} class="focus-ring text-foreground">
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )
+    }
+  </Container>
+</header>
+
+<style>
+  /* Safari draws its own marker on a summary regardless of list-style. */
+  summary::-webkit-details-marker {
+    display: none;
+  }
+</style>

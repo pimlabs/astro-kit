@@ -1,0 +1,219 @@
+/**
+ * Fails the build when the event catalogue and the code disagree about which
+ * analytics events actually fire. src/lib/analytics-events.ts names every
+ * event the site reports, and nothing else keeps that list honest against the
+ * code that fires them. Managed by astro-kit.
+ *
+ * Run with bun, not node: it awaits a direct import of a .ts module with no
+ * Astro or a bundler in front of it. That import is also why
+ * src/lib/analytics-events.ts is forbidden from importing anything: a single
+ * Astro-specific import in that file would turn this guard into an error
+ * nobody here can read.
+ *
+ * Exit codes:
+ *   0  the two sides agree, and every catalogue name is a legal GA4 event name
+ *   1  drift, or an illegal catalogue name
+ *   2  the guard could not run at all (catalogue import failed, or the scan
+ *      found zero source files). A guard that cannot see anything must never
+ *      report success.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, extname, join, relative } from 'node:path';
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = join(SCRIPT_DIR, '..');
+const SRC_DIR = join(REPO_ROOT, 'src');
+
+const SCAN_EXTENSIONS = new Set(['.astro', '.ts', '.tsx', '.js', '.jsx']);
+[% if use_keystatic -%]
+const EXCLUDE_DIR = join(SRC_DIR, 'pages', 'keystatic');
+[% else -%]
+const EXCLUDE_DIR = null;
+[% endif -%]
+const EXCLUDE_FILE = join(SRC_DIR, 'lib', 'analytics-events.ts');
+
+const NAME_SHAPE = /^[a-z][a-z0-9_]{2,39}$/;
+
+let ANALYTICS_EVENTS;
+try {
+  ({ ANALYTICS_EVENTS } = await import('../src/lib/analytics-events.ts'));
+} catch (err) {
+  console.error(`Could not import src/lib/analytics-events.ts: ${err instanceof Error ? err.message : err}`);
+  process.exit(2);
+}
+if (!Array.isArray(ANALYTICS_EVENTS)) {
+  console.error('src/lib/analytics-events.ts did not export an ANALYTICS_EVENTS array.');
+  process.exit(2);
+}
+
+/** Every file under src/ matching SCAN_EXTENSIONS, excluding the admin route (if any) and the catalogue itself. */
+function collectSourceFiles(dir, out) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (full === EXCLUDE_DIR) continue;
+      collectSourceFiles(full, out);
+    } else if (entry.isFile() && full !== EXCLUDE_FILE && SCAN_EXTENSIONS.has(extname(entry.name))) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const sourceFiles = collectSourceFiles(SRC_DIR, []).sort();
+if (sourceFiles.length === 0) {
+  console.error('Scanned zero source files under src/. Refusing to report success on an empty scan.');
+  process.exit(2);
+}
+
+/**
+ * Strips `/* … *\/` and `//` comment runs, so a name only mentioned in prose
+ * is never counted as a firing event. String literals are tracked so a `//`
+ * inside a URL string is not mistaken for the start of a comment. Every
+ * stripped comment character is replaced with a space, and every newline is
+ * kept exactly where it was, so a line number read off the stripped text
+ * still matches the original file.
+ */
+function stripComments(src) {
+  let out = '';
+  let i = 0;
+  const n = src.length;
+  let inStr = null;
+  while (i < n) {
+    const c = src[i];
+    if (inStr) {
+      out += c;
+      if (c === '\\' && i + 1 < n) {
+        out += src[i + 1];
+        i += 2;
+        continue;
+      }
+      if (c === inStr) inStr = null;
+      i++;
+      continue;
+    }
+    if (c === '/' && src[i + 1] === '/') {
+      while (i < n && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && src[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+        out += src[i] === '\n' ? '\n' : ' ';
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      inStr = c;
+      out += c;
+      i++;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+function lineOf(text, index) {
+  let line = 1;
+  for (let i = 0; i < index; i++) {
+    if (text[i] === '\n') line++;
+  }
+  return line;
+}
+
+const DATA_TRACK_DOUBLE = /data-track\s*=\s*"([a-z][a-z0-9_]*)"/g;
+const DATA_TRACK_SINGLE = /data-track\s*=\s*'([a-z][a-z0-9_]*)'/g;
+const DATA_TRACK_JSX = /data-track\s*=\s*\{\s*['"]([a-z][a-z0-9_]*)['"]\s*\}/g;
+// A component that takes its event as a prop, rendered as
+// `data-track={action.track}`, names it where the page declares the action,
+// as `track: 'name'`. Without this, that dispatch is invisible to the guard
+// and passes only while another element happens to spell the name literally.
+const TRACK_PROP = /\btrack:\s*['"]([a-z][a-z0-9_]*)['"]/g;
+const DISPATCH_TRACK_CALL = /dispatchEvent\s*\([^]*?(?:TRACK_EVENT|['"][[ event_prefix ]]:track['"])/g;
+const NAME_WITHIN_CALL = /name:\s*['"]([a-z][a-z0-9_]*)['"]/;
+const LOOKAHEAD_WINDOW = 400;
+
+/** {name, index}[] for one file's already-comment-stripped text. */
+function extractEventMatches(stripped) {
+  const found = [];
+
+  for (const re of [DATA_TRACK_DOUBLE, DATA_TRACK_SINGLE, DATA_TRACK_JSX, TRACK_PROP]) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(stripped))) {
+      found.push({ name: m[1], index: m.index });
+    }
+  }
+
+  DISPATCH_TRACK_CALL.lastIndex = 0;
+  let dm;
+  while ((dm = DISPATCH_TRACK_CALL.exec(stripped))) {
+    const windowStart = dm.index + dm[0].length;
+    const window = stripped.slice(windowStart, windowStart + LOOKAHEAD_WINDOW);
+    const nameMatch = NAME_WITHIN_CALL.exec(window);
+    if (nameMatch) {
+      found.push({ name: nameMatch[1], index: windowStart + nameMatch.index });
+    }
+  }
+
+  return found;
+}
+
+// name -> first file:line that fires it, in file-then-position scan order.
+const codeEventLocations = new Map();
+for (const file of sourceFiles) {
+  const raw = readFileSync(file, 'utf8');
+  const stripped = stripComments(raw);
+  const matches = extractEventMatches(stripped).sort((a, b) => a.index - b.index);
+  for (const { name, index } of matches) {
+    if (!codeEventLocations.has(name)) {
+      codeEventLocations.set(name, `${relative(REPO_ROOT, file)}:${lineOf(stripped, index)}`);
+    }
+  }
+}
+
+const catalogueNames = ANALYTICS_EVENTS.map((e) => e.name);
+const catalogueSet = new Set(catalogueNames);
+const codeSet = new Set(codeEventLocations.keys());
+
+const missingFromCatalogue = [...codeSet].filter((n) => !catalogueSet.has(n)).sort();
+const unusedInCatalogue = [...catalogueSet].filter((n) => !codeSet.has(n)).sort();
+const illegalNames = catalogueNames.filter((n) => !NAME_SHAPE.test(n));
+
+if (missingFromCatalogue.length === 0 && unusedInCatalogue.length === 0 && illegalNames.length === 0) {
+  console.log(`OK: the analytics event catalogue matches the code (${catalogueNames.length} events, ${sourceFiles.length} files scanned).`);
+  process.exit(0);
+}
+
+console.error('Analytics event catalogue drift detected.\n');
+
+if (missingFromCatalogue.length > 0) {
+  console.error('fired by the code but missing from src/lib/analytics-events.ts:');
+  for (const name of missingFromCatalogue) {
+    console.error(`  ${name}  (${codeEventLocations.get(name)})`);
+  }
+  console.error('');
+}
+
+if (unusedInCatalogue.length > 0) {
+  console.error('in the catalogue but never fired by any code in src/:');
+  for (const name of unusedInCatalogue) {
+    console.error(`  ${name}`);
+  }
+  console.error('');
+}
+
+if (illegalNames.length > 0) {
+  console.error('illegal event name in src/lib/analytics-events.ts, must match /^[a-z][a-z0-9_]{2,39}$/:');
+  for (const name of illegalNames) {
+    console.error(`  ${name}`);
+  }
+  console.error('');
+}
+
+process.exit(1);

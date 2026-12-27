@@ -1,0 +1,11 @@
+# Keeps the commit SHAs that pin every GitHub Action in .github/workflows
+# current. A tag can be moved to other code; a SHA cannot.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

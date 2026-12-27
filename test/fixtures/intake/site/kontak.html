@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="id">
+<head><meta charset="utf-8"><title>Kontak | Fixture Studio</title><meta name="description" content="Hubungi kami."></head>
+<body><main>
+<h1>Kontak</h1>
+<form wire:submit.prevent="send" action="/kontak" method="post">
+<label for="name">Nama</label><input id="name" type="text" wire:model.defer="name" required>
+<input type="email" wire:model="email" required aria-label="Email">
+<textarea wire:model.lazy="message" placeholder="Pesan"></textarea>
+<label><input type="checkbox" id="agree" required> Saya setuju</label>
+<input type="hidden" wire:model="token" value="SECRET456">
+<button type="submit">Kirim</button>
+</form>
+<form onsubmit="return false" action="#">
+<input name="q" type="text"><button type="submit">Go</button>
+</form>
+</main></body>
+</html>

@@ -1,0 +1,180 @@
+[%- set env_names = {'ga4': 'GA_MEASUREMENT_ID', 'gtm': 'GTM_CONTAINER_ID', 'clarity': 'CLARITY_PROJECT_ID', 'meta_pixel': 'META_PIXEL_ID'} -%]
+/**
+ * Build-time analytics resolution: which providers this build carries, which
+ * events the owner switched off, and the names the consent layer shares.
+ * Managed by astro-kit.
+ *
+ * THIS MODULE MUST NEVER ENTER A CLIENT BUNDLE. It carries the resolved ids, so
+ * a React island importing it would ship them to every visitor whether or not
+ * the gate said yes. Only src/lib/analytics-events.ts, which carries no ids,
+ * may be client-bundled. Analytics.astro passes the values an `is:inline`
+ * script needs through `define:vars`, because Astro does not process imports
+ * inside inline scripts.
+ *
+ * A CONFIGURED ID IS THE ON SWITCH. There is no enable flag anywhere, so two
+ * sources can never disagree about whether a provider runs. Empty, unset or
+ * whitespace-only is off. `[[ env_prefix ]]ANALYTICS_OFF` and `[[ env_prefix ]]ANALYTICS_DEV` are
+ * subtractive only: neither can supply an id or turn a provider on.
+ */
+import rawAnalyticsSettings from '../data/analytics.json';
+
+/** Fixed order. The consent version is built from it, so it must never depend on key order. */
+const PROVIDER_ORDER = [
+[%- for p in ['ga4', 'gtm', 'clarity', 'meta_pixel'] %][% if p in analytics_providers %]
+  '[[ p ]]',
+[%- endif %][% endfor %]
+] as const;
+
+export type ProviderKey = (typeof PROVIDER_ORDER)[number];
+
+const ID_ENV_NAMES: Record<ProviderKey, string> = {
+[%- for p in ['ga4', 'gtm', 'clarity', 'meta_pixel'] %][% if p in analytics_providers %]
+  [[ p ]]: '[[ env_prefix ]][[ env_names[p] ]]',
+[%- endif %][% endfor %]
+};
+const OFF_ENV_NAME = '[[ env_prefix ]]ANALYTICS_OFF';
+const DEV_ENV_NAME = '[[ env_prefix ]]ANALYTICS_DEV';
+
+export interface AnalyticsConfig {
+  ids: Partial<Record<ProviderKey, string>>;
+  /** Always in PROVIDER_ORDER. */
+  enabledProviders: readonly ProviderKey[];
+  /** Event names the owner switched off in the admin (an explicit false). */
+  disabledEvents: readonly string[];
+  /** Printed once at module scope. Never throws, never fails the build. */
+  warnings: readonly string[];
+}
+
+const clean = (value: string | undefined) => (value ?? '').trim();
+
+/**
+ * Pure and tested. `isDev` is `import.meta.env.DEV` at the call site.
+ *
+ * BOTH SUPPRESSIONS SHORT-CIRCUIT BEFORE ANY ID RESOLVES. The OFF variable is
+ * what CI sets on every branch but main, so a preview at *.workers.dev never
+ * reports into the real property. The dev arm covers what CI cannot: a
+ * developer with real ids in their own `.env` would otherwise send localhost
+ * pageviews into production the moment they accepted the banner.
+ *
+ * Only an explicit `false` in analytics.json switches an event off. A name that
+ * is absent counts as enabled, so a hand-trimmed file degrades towards
+ * measuring rather than towards silence.
+ */
+export function resolveAnalyticsConfig(
+  env: Record<string, string | undefined>,
+  isDev: boolean,
+  settings: unknown,
+): AnalyticsConfig {
+  const warnings: string[] = [];
+  const off = clean(env[OFF_ENV_NAME]) !== '';
+  const suppressedInDev = isDev && clean(env[DEV_ENV_NAME]) === '';
+
+  if (off) {
+    warnings.push(`${OFF_ENV_NAME} is set, so this build ships no analytics at all.`);
+  } else if (suppressedInDev) {
+    warnings.push(
+      `Analytics is suppressed in dev. Set ${DEV_ENV_NAME}=1 in .env to work on the consent banner locally, or run a production build to verify the real gate.`,
+    );
+  }
+  if (off || suppressedInDev) {
+    return { ids: {}, enabledProviders: [], disabledEvents: [], warnings };
+  }
+
+  const ids: Partial<Record<ProviderKey, string>> = {};
+  const enabledProviders: ProviderKey[] = [];
+  for (const provider of PROVIDER_ORDER) {
+    const id = clean(env[ID_ENV_NAMES[provider]]);
+    if (id !== '') {
+      (ids as Record<string, string>)[provider] = id;
+      enabledProviders.push(provider);
+    }
+  }
+
+  return { ids, enabledProviders, disabledEvents: readDisabledEvents(settings), warnings };
+}
+
+function readDisabledEvents(settings: unknown): string[] {
+  if (typeof settings !== 'object' || settings === null) return [];
+  const events = (settings as { events?: unknown }).events;
+  if (typeof events !== 'object' || events === null) return [];
+  return Object.entries(events)
+    .filter(([, on]) => on === false)
+    .map(([name]) => name);
+}
+
+// Resolved once at module scope and warned about once: Astro frontmatter runs
+// per page, so warning from a component would print the line once per page.
+// Each name is spelled out so the bundler can replace it statically.
+const CONFIG: AnalyticsConfig = resolveAnalyticsConfig(
+  {
+    [[ env_prefix ]]ANALYTICS_OFF: import.meta.env.[[ env_prefix ]]ANALYTICS_OFF as string | undefined,
+    [[ env_prefix ]]ANALYTICS_DEV: import.meta.env.[[ env_prefix ]]ANALYTICS_DEV as string | undefined,
+[%- for p in ['ga4', 'gtm', 'clarity', 'meta_pixel'] %][% if p in analytics_providers %]
+    [[ env_prefix ]][[ env_names[p] ]]: import.meta.env.[[ env_prefix ]][[ env_names[p] ]] as string | undefined,
+[%- endif %][% endfor %]
+  },
+  Boolean(import.meta.env.DEV),
+  rawAnalyticsSettings,
+);
+for (const line of CONFIG.warnings) console.warn(`[analytics] ${line}`);
+
+export function readAnalyticsConfig(): AnalyticsConfig {
+  return CONFIG;
+}
+
+/**
+ * THE GATE. Analytics.astro and ConsentBanner.astro both read it and neither
+ * owns it, so they can never disagree. With nothing configured the build emits
+ * no provider script, no consent bootstrap and no banner: asking for consent to
+ * set cookies that nothing will set is a dark pattern in reverse.
+ */
+export function hasAnyProvider(config: AnalyticsConfig): boolean {
+  return config.enabledProviders.length > 0;
+}
+
+/**
+ * Bumped BY A DEVELOPER only when the purposes change: a new kind of
+ * processing, a change to what the banner promises, a new legal basis. Adding
+ * or removing a provider needs no bump, the provider set is part of the version.
+ */
+const CONSENT_POLICY_REVISION = 1;
+
+/**
+ * Stamped into a stored consent record, e.g. `1:ga4+clarity`. A stored decision
+ * only counts while this string still matches, so switching a provider on
+ * invalidates every earlier record and the banner asks again.
+ */
+export function consentVersion(config: AnalyticsConfig): string {
+  return `${CONSENT_POLICY_REVISION}:${config.enabledProviders.join('+') || 'none'}`;
+}
+
+/**
+ * localStorage key. The value is JSON, `{"v":<version>,"c":"granted"|"denied","t":<epoch ms>}`,
+ * never a bare string: the extra fields make it expirable and invalidatable.
+ * Anything that does not parse as that shape reads as "no decision yet".
+ * THE PREFIX IS PERMANENT: renaming it after launch discards every stored decision.
+ */
+export const CONSENT_STORAGE_KEY = '[[ event_prefix ]]-consent';
+
+/** window[CONSENT_SEAM] = { grant(), deny(), getDecision() }, defined in <head> by Analytics.astro. */
+export const CONSENT_SEAM = '__[[ event_prefix ]]Consent';
+
+/** 182 days, the conservative end of the six-to-thirteen-month range regulator guidance cites for re-asking. */
+export const CONSENT_MAX_AGE_MS = 182 * 24 * 60 * 60 * 1000;
+
+/** Dispatched on `window` once consent is granted, fresh or restored from storage. */
+export const CONSENT_GRANTED_EVENT = '[[ event_prefix ]]:consent-granted';
+
+/** Dispatched on `window` once consent is explicitly denied. */
+export const CONSENT_DENIED_EVENT = '[[ event_prefix ]]:consent-denied';
+
+/**
+ * Event a component with no `[data-track]` element dispatches to record a
+ * conversion, as a literal string because client code must not import this file:
+ *
+ *   window.dispatchEvent(new CustomEvent('[[ event_prefix ]]:track', { detail: { name: 'some_event' } }));
+ *
+ * Every name that fires is listed in src/lib/analytics-events.ts, and
+ * scripts/check-analytics-events.mjs fails the build when the two disagree.
+ */
+export const TRACK_EVENT = '[[ event_prefix ]]:track';

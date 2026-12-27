@@ -1,0 +1,125 @@
+// @ts-check
+import { loadEnv } from 'vite';
+import { defineConfig } from 'astro/config';
+import tailwindcss from '@tailwindcss/vite';
+import icon from 'astro-icon';
+[%- if use_keystatic or use_web3forms %]
+import react from '@astrojs/react';
+[%- endif %]
+import sitemap from '@astrojs/sitemap';
+import { draftRoutes, siteUrl } from './src/lib/build-config.mjs';
+[%- if use_blog and use_keystatic %]
+import { articleOrder } from './src/kit/article-order.mjs';
+[%- endif %]
+[%- if use_blog %]
+import { unusedOriginals } from './src/kit/unused-originals.mjs';
+[%- endif %]
+[%- if use_sitemap_lastmod %]
+import { withLastmod } from './scripts/sitemap-lastmod.mjs';
+[%- endif %]
+
+// Astro evaluates this file before its own env loading runs, so
+// `import.meta.env` is not available here. `loadEnv` is Vite's dotenv loader
+// and reads both `.env` files and the process environment CI passes in.
+//
+// The canonical host comes from the environment, with FALLBACK_SITE_URL from
+// src/lib/build-config.mjs as the only other source, so the config and
+// src/lib/seo.ts can never disagree about it. CI passes the real host and
+// then asserts it landed in dist/sitemap-0.xml: a wrong canonical host looks
+// normal in a browser.
+const env = loadEnv(process.env.NODE_ENV ?? 'production', process.cwd(), '');
+const site = siteUrl(env['[[ env_prefix ]]SITE_URL']);
+
+// Routes whose legal file is still `draft: true` (or missing) stay out of the
+// sitemap, in step with their noindex meta tag.
+const drafts = new Set(draftRoutes());
+
+// https://astro.build/config
+export default defineConfig({
+  site,
+
+  // Neither `trailingSlash` nor `build.format` is set, on purpose: Astro's
+  // `directory` default builds every route to dist/<route>/index.html, and
+  // wrangler.jsonc's `auto-trailing-slash` serves it at /<route>/. See
+  // .claude/rules/url-shape.md before changing either.
+  build: {
+    // Stays 'auto'. 'always' re-sends the whole stylesheet on every page and
+    // measured worse on the lineage sites (.claude/rules/astro-tailwind.md).
+    inlineStylesheets: 'auto',
+  },
+[%- if use_blog %]
+
+  // Gives a photo in the text of an article several sizes, which Markdown cannot
+  // ask for. It reaches getImage() too: see .claude/rules/image-pipeline.md.
+  image: { layout: 'constrained' },
+[%- endif %]
+
+  integrations: [
+    icon(),
+[%- if use_keystatic or use_web3forms %]
+    react(),
+[%- endif %]
+[%- if use_keystatic %]
+    {
+      // Keystatic's local API, mounted only while `astro dev` runs. It is a
+      // server endpoint, and a static build with no adapter cannot emit one.
+      // Production uses cloud storage, where Keystatic Cloud brokers GitHub
+      // from the browser and the origin serves no API at all. The official
+      // @keystatic/astro integration is deliberately not added: it injects
+      // server routes this static build cannot host.
+      name: 'keystatic-dev-api',
+      hooks: {
+        'astro:config:setup': ({ command, injectRoute }) => {
+          if (command !== 'dev') return;
+          injectRoute({
+            pattern: '/api/keystatic/[...params]',
+            entrypoint: './src/kit/keystatic-api.ts',
+          });
+        },
+      },
+    },
+[%- endif %]
+    sitemap({
+      // Matched with or without the trailing slash: the integration hands
+      // `filter` the URL in this build's directory shape (`/404/`), so a bare
+      // `endsWith('/404')` never fires. /404 also carries its own noindex,
+      // because the meta tag and the HTTP status are not the same guard.
+      filter: (page) => {
+        const { pathname } = new URL(page);
+[%- if use_keystatic %]
+        if (pathname === '/keystatic' || pathname.startsWith('/keystatic/')) return false;
+[%- endif %]
+        if (/^\/404\/?$/.test(pathname)) return false;
+[%- if intake != 'none' %]
+        // Design prototypes (sitemap.md kind lab) never ship, and must never be listed if one is built by mistake.
+        if (pathname === '/lab' || pathname.startsWith('/lab/')) return false;
+[%- endif %]
+        return !drafts.has(pathname.endsWith('/') ? pathname : `${pathname}/`);
+      },
+[%- if use_sitemap_lastmod %]
+      // Per-URL lastmod read from git, only for routes backed by one content
+      // file (lastmod_routes in .astro-kit.yml). Needs a full clone in CI.
+      serialize: withLastmod,
+[%- endif %]
+    }),
+[%- if use_blog %]
+    unusedOriginals(),
+[%- endif %]
+  ],
+
+  // No `fonts` block: the starter ships the system stack. When a brand face
+  // is added, render <Font> for it in src/layouts/Layout.astro or every
+  // visitor silently keeps the fallback (.claude/rules/astro-tailwind.md).
+
+  vite: {
+    plugins: [tailwindcss()],
+[%- if use_blog and use_keystatic %]
+    // Read by src/kit/admin-article.ts, in the admin bundle only.
+    define: { __ARTICLE_ORDER__: JSON.stringify(articleOrder()) },
+[%- endif %]
+[%- if use_keystatic %]
+    // The admin bundle is over 500 kB by nature and only /keystatic loads it.
+    build: { chunkSizeWarningLimit: 4000 },
+[%- endif %]
+  },
+});

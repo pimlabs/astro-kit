@@ -1,0 +1,61 @@
+// The Preview button of the admin, for an entry on any branch.
+//
+// Keystatic opens `previewUrl` on the site the admin runs on, which shows what is
+// live: for a branch that is the old text, or a 404 for a new entry. So the button
+// opens /keystatic/preview, which knows the branch and links to its own preview.
+// That address is part of the admin on purpose: public/_redirects hands every path
+// below /keystatic/ to the admin, so a page of its own there is never served.
+
+const WORKER = [[ worker_name | dump ]];
+/** The account's own name on workers.dev. Empty: branch previews cannot be linked. */
+const SUBDOMAIN = [[ workers_subdomain | dump ]];
+
+/**
+ * For `previewUrl`: `branchPreview('/blog/{slug}/')`. The branch comes last,
+ * because Keystatic puts its name in as it is, and it may hold a `&`.
+ */
+export const branchPreview = (path: string) => `/keystatic/preview?to=${path}&branch={branch}`;
+
+/** The same steps as "Derive a preview alias" in .github/workflows/deploy.yml. */
+export function previewAlias(branch: string): string {
+  return branch
+    .replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 62 - WORKER.length)
+    .replace(/-+$/, '');
+}
+
+export type BranchPreview = {
+  branch: string;
+  /** The page on the live site. */
+  live: string;
+  /** The same page in the preview of the branch, or null when there is none to link. */
+  preview: string | null;
+  /** `live`: nothing to preview. `none`: deploy.yml previews a save from the admin on `content/` only. `unset`: `workers_subdomain` is empty. */
+  state: 'live' | 'ready' | 'none' | 'unset';
+};
+
+/** What /keystatic/preview shows. Null on every other address, and for a target on another site. */
+export function readPreview(address: string, subdomain = SUBDOMAIN): BranchPreview | null {
+  const { origin, pathname, search, hash } = new URL(address);
+  if (pathname.replace(/\/+$/, '') !== '/keystatic/preview') return null;
+  const [, to = '/', name = ''] = /^\?to=(.*?)&branch=(.*)$/.exec(search + hash) ?? [];
+  const target = new URL(to, origin);
+  if (target.origin !== origin) return null;
+  let branch = name;
+  try {
+    // A % that the browser did not write belongs to the name itself.
+    branch = decodeURIComponent(name.replace(/%(?![89a-f][0-9a-f]|2[27]|3[ce]|60)/gi, '%25'));
+  } catch {
+    // Not text the browser encoded: the name is already as typed.
+  }
+  const live = target.href;
+  // Empty: `astro dev`, which has no branches and shows the files as they are.
+  if (branch === '' || branch === 'main') return { branch, live, preview: null, state: 'live' };
+  if (!branch.startsWith('content/')) return { branch, live, preview: null, state: 'none' };
+  if (!subdomain) return { branch, live, preview: null, state: 'unset' };
+  const host = `https://${previewAlias(branch)}-${WORKER}.${subdomain}.workers.dev`;
+  return { branch, live, preview: host + target.pathname + target.search + target.hash, state: 'ready' };
+}

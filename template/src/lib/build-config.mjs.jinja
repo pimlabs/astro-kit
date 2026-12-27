@@ -1,0 +1,48 @@
+// Values astro.config.mjs shares with src/. Plain ESM with JSDoc, because the
+// config imports it before Vite exists.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// The build's origin when [[ env_prefix ]]SITE_URL is not set. This is the one place the
+// literal lives; astro.config.mjs and src/lib/seo.ts both import it.
+[%- if not site_host %]
+// With no site_host answer it is `https://example.invalid`, which cannot
+// resolve, and CI refuses a production deploy while that is what the sitemap
+// carries.
+[%- endif %]
+export const FALLBACK_SITE_URL = [% if site_host %][[ ('https://' + site_host) | dump ]][% else %]'https://example.invalid'[% endif %];
+
+/**
+ * The build's origin from the environment value. A host without a scheme gets
+ * https://, because Astro stops with a bare "Invalid URL" on it.
+ * @param {string | undefined} value
+ */
+export function siteUrl(value) {
+  const url = value?.trim();
+  if (!url) return FALLBACK_SITE_URL;
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+}
+
+/**
+ * The legal documents: their route, and the content file each one renders.
+ * @type {readonly { id: string, route: string, file: string }[]}
+ */
+export const LEGAL_PAGES = [
+  { id: 'privacy', route: '/privacy-policy/', file: 'src/content/pages/privacy.md' },
+  { id: 'terms', route: '/terms/', file: 'src/content/pages/terms.md' },
+];
+
+/**
+ * Routes that must stay out of the sitemap and llms.txt: legal pages whose
+ * frontmatter says `draft: true`, or whose file is missing.
+ * @param {string} [root]
+ * @returns {string[]}
+ */
+export function draftRoutes(root = process.cwd()) {
+  return LEGAL_PAGES.filter(({ file }) => {
+    const path = join(root, file);
+    if (!existsSync(path)) return true;
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(path, 'utf8'));
+    return frontmatter !== null && /^draft:\s*true\s*$/m.test(frontmatter[1] ?? '');
+  }).map(({ route }) => route);
+}

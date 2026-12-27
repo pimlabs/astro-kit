@@ -1,0 +1,187 @@
+# [[ site_name ]]
+
+Site instructions for Claude Code and every other agent. This file is yours:
+`astro-kit update` never touches it. Keep it short, because it is loaded into
+every session and every subagent. Facts that only matter in one area belong in
+`.claude/rules/`, not here.
+
+## What the site is
+
+Replace this section with what [[ site_name ]] is, who the site is for, and the
+one action a visitor should take. Until it is filled in, do not write copy that
+assumes an answer.
+
+Kit answer for the one-line description: [[ site_description ]]
+
+## Stack
+
+Astro static output, Tailwind CSS v4, bun, astro-icon (Iconify), Astro `<Image>`.
+[%- if use_keystatic %] Keystatic in cloud storage mode: content stays as files in this repo.[% endif %]
+[%- if use_web3forms %] Web3Forms for the contact form.[% endif %]
+[%- if use_analytics %] Consent-gated analytics, every provider script `is:inline`.[% endif %]
+Deployed to Cloudflare Workers Static Assets from GitHub Actions; a push to a
+`preview/` branch gets a `noindex` preview, and pull requests run no CI. Site language: [% if language == 'id' %]Bahasa Indonesia[% else %]English[% endif %].
+
+## Hard rules
+
+Never, in any session or subagent:
+
+- Run `wrangler login`, `wrangler whoami` or a production `wrangler deploy` from
+  a laptop or a cloud session. CI deploys from `main`. A cached login on a
+  machine may belong to a different Cloudflare account than this site's.
+- Push to `main`, force push, or rewrite history. Work on a branch and open a pull request.
+- Commit a secret. `.env.example` holds names and no values, and a deploy token
+  never appears in it.
+- Replace a `Replace this ...` placeholder with an invented fact. Names, addresses,
+  figures, testimonials and claims come from the owner. An empty section is correct,
+  a plausible one is a defect.
+[%- if intake != 'none' %]
+- Write copy that has no source, or set a spec file to `approved`. Approval is the
+  owner's, recorded with their name and a date. See `.claude/rules/intake.md`.
+[%- endif %]
+- Write legal or cookie text. The owner supplies it; the two legal pages stay
+  `draft: true` (and out of the sitemap) until then.
+- Edit a managed file by hand. See "Managed and starter files".
+
+Code, comments, commit messages and pull request text are English. Commit messages
+carry no attribution trailer.
+
+## Branches and commits
+
+- One change, one branch, one pull request. The branch is `<type>/<short-english-slug>`,
+  such as `feat/service-pages` or `fix/menu-focus`.
+- Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`,
+  `chore`, `revert`. A branch a tool named gets its real name before the first push.
+- `preview/`[% if use_keystatic %] and `content/` are[% else %] is[% endif %] not a type: a push to such a branch runs CI and publishes a
+  preview.[% if use_keystatic %] The admin makes the `content/` ones.[% endif %]
+- A commit is `<type>(<scope>): <summary>`, the scope optional: imperative, lowercase
+  after the colon, no full stop. The body says why. The pull request title has the same form.
+
+## Commands
+
+```sh
+bun install               # first run writes bun.lock; commit it, CI installs with --frozen-lockfile
+bun run dev               # dev server[% if use_keystatic %], admin at /keystatic/ writes local files[% endif %]
+bun run build             # static build into dist/
+bun run preview           # serve dist/ without Cloudflare's router
+bun run preview:worker    # build, then Cloudflare's real asset router on localhost:8787
+bun run check             # astro check, then every kit check that reads source files (scripts/check.mjs)
+bun test                  # unit tests
+bun run check:dist        # after a build: every check that reads dist/[% if intake != 'none' %], the gate below included[% endif %]
+bun run doctor            # offline launch-readiness report; `--github` also checks the deploy secrets exist, by name
+[%- if intake != 'none' %]
+bun run gate              # after a build: dist/ carries only approved content; `-- --production` rehearses launch
+[%- endif %]
+bun run deploy:dry        # wrangler deploy --dry-run
+```
+
+## Where things live
+
+| what | where |
+|---|---|
+| Open decisions and their defaults | `docs/decisions.md` |
+| What is left before and after launch | `ROADMAP.md` |
+| GitHub, Cloudflare, domain, rollback | `deploy/RUNBOOK-cloudflare-workers.md` |
+| Route titles and descriptions | `src/lib/seo.ts` (`ROUTE_SEO`) |
+| Article dates, breadcrumbs, share photo, other JSON-LD | props of `<Layout>`: `SeoInput` in `src/lib/seo.ts`, `shareImage()` in `src/lib/share-image.ts` |
+| Navigation | `src/lib/nav.ts` |
+[%- if use_blog %]
+| Blog: articles, categories | `src/content/posts/`, `src/data/categories/`[% if use_keystatic %], edited in the admin[% endif %]; pages read them through `src/lib/articles.ts`, never `getCollection()` |
+[%- endif %]
+| Default UI strings | `src/lib/ui.ts` |
+| Contact page's opening text, title and description; header button | `src/data/contact-page.json`, `src/data/header.json`[% if use_keystatic %], edited in the admin[% endif %] |
+| Organisation, contact, social links | `src/data/site-settings.json`[% if use_keystatic %], edited in the admin[% endif %] |
+[%- if use_whatsapp %]
+| WhatsApp numbers, button text and messages | `src/data/whatsapp.json`[% if use_keystatic %], edited in the admin[% endif %]; a page names its contact with `<Layout whatsappContact="id">` |
+[%- endif %]
+| Legal text | `src/content/pages/privacy.md`, `terms.md` |
+| Colours, type and spacing tokens | `src/styles/global.css` |
+| Headers, redirects, router config | `public/_headers`, `public/_redirects`, `wrangler.jsonc` |
+| CI, deploy and previews | `.github/workflows/deploy.yml` |
+[%- if intake != 'none' %]
+| Approved copy, sitemap, design tokens, features, open questions | `spec/` (start at `spec/README.md`) |
+[%- endif %]
+[%- if intake == 'rebuild' %]
+| Legacy site inventory and the URL map | `audit/` (start at `audit/README.md`) |
+[%- endif %]
+
+## Managed and starter files
+
+The kit answers are in `.astro-kit.yml`.
+
+- **Starter files** were written once by `astro-kit new` and belong to this site:
+  pages, components, `src/lib/`, `src/data/`, styles, this file. Edit freely.
+- **Managed files** are kept current by `astro-kit update`: `src/kit/`, `deploy/`,
+  `.claude/rules/`, `.github/workflows/`, `public/_headers`, `wrangler.jsonc`, and the
+  files the kit put in `scripts/`. Do not edit them. Change one through an answer:
+  `astro-kit update --set key=value`, then review the diff. A script this site adds to
+  `scripts/`, such as a content migration, is the site's own.
+
+The kit also keeps a list of silent traps (things that build green and fail later)
+in `TRAPS.md` in the astro-kit repository; `kit_source` in `.astro-kit.yml` says
+where that repository is. The managed files already close them, and `bun run doctor`
+checks the ones that live in starter files.
+
+## Rule files
+
+Read the one that matches the area you are touching, not all of them.
+
+| file | read it when |
+|---|---|
+| `.claude/rules/url-shape.md` | touching routes, redirects, the sitemap or `astro.config.mjs` |
+| `.claude/rules/cloudflare-workers.md` | touching `wrangler.jsonc`, `_headers`, `_redirects` or CI |
+| `.claude/rules/deploy-guide.md` | asked anything about deploying, the API token, secrets or the domain |
+| `.claude/rules/astro-tailwind.md` | writing any component or style |
+| `.claude/rules/image-pipeline.md` | adding an image, a glob of images, or a file under `public/` |
+[%- if intake != 'none' %]
+| `.claude/rules/intake.md` | touching `spec/`, `audit/`, copy, redirects or design tokens |
+[%- endif %]
+[%- if use_keystatic %]
+| `.claude/rules/keystatic.md` | touching the admin, the content schema or `src/data/` |
+[%- endif %]
+[%- if use_web3forms %]
+| `.claude/rules/forms.md` | touching the contact form |
+[%- endif %]
+[%- if use_analytics %]
+| `.claude/rules/analytics-consent.md` | touching analytics or the consent banner |
+[%- endif %]
+
+## Decisions
+
+`docs/decisions.md` is read before acting on an open question. Take the default
+where one is given, and never invent an answer. A default is not an owner answer:
+only a human sets a row's status to `answered`.
+
+## Before claiming done
+
+Run these and quote what they reported:
+
+```sh
+bun run check && bun test && bun run build && bun run check:dist && bun run doctor
+```
+[%- if intake != 'none' %]
+
+`bun run check:dist` reports every unapproved route and placeholder until launch. That is
+expected on a branch. Quote its count and do not edit a gate or a status to lower it.
+[%- endif %]
+
+`bun run doctor` exits 1 until the placeholders are replaced, which is expected
+before launch. Say plainly what nobody has looked at: a page against its design,
+Lighthouse on a real deployment, real form delivery, anything about DNS.
+[%- if use_claude_cloud %]
+
+## Cloud sessions
+
+A Claude Code cloud session has the repository and nothing else: no `.env`, no
+cached logins, no way to open a page from outside. `.claude/settings.json` runs
+`scripts/claude-cloud-setup.sh` at session start, which installs bun
+[[ bun_version ]] and the dependencies. Details, network policy and limits are in
+`docs/claude-cloud.md`.
+
+- Push a branch and open a pull request. When the owner asks to see it, push the
+  same commit to a preview branch (`git push origin HEAD:preview/<name>`); the
+  `noindex` preview URL is a commit status on it, listed by `gh pr checks`.
+- Render a page in the session with `curl` against `bun run preview`, or a Playwright
+  script with `chromium.launch({ headless: true })`. Never a browser MCP tool.
+- Never put a real analytics id or any secret in the cloud environment variables.
+[%- endif %]

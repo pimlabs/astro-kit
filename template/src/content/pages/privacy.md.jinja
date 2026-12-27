@@ -1,0 +1,23 @@
+---
+title: [[ ('Kebijakan Privasi' if language == 'id' else 'Privacy Policy') | dump ]]
+draft: true
+---
+
+Replace this document with the privacy policy text the owner supplies. Do not write it from a generic template and do not invent details: it has to describe what this site actually does with visitor data.
+
+Once the owner confirms each point, the policy should cover:
+
+- Who operates the site, and how a visitor can contact them about their data.
+- Which personal data the site collects, for example messages sent through the contact form and, if analytics is enabled, what the analytics providers record.
+- Why each kind of data is collected, and on what legal basis.
+- Which third parties receive data, such as the form service, the hosting provider and any analytics provider.
+- Whether cookies or similar storage are used, what for, and how a visitor can accept or refuse them.
+- How long data is kept.
+- Which rights a visitor has, and how to use them.
+- How changes to the policy are announced.
+
+[% if use_keystatic -%]
+When the final text is in place, set the last updated date and untick Draft in the admin.
+[%- else -%]
+When the final text is in place, add a `lastUpdated` date to the front matter and remove the `draft: true` line.
+[%- endif %]

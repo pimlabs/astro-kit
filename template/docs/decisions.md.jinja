@@ -1,0 +1,44 @@
+# Decisions
+
+The file to read before acting on an open question. Take the default where one is
+given and never invent an answer. **A default is never an owner answer.** The owner
+answers; a session writes an answer here only when the owner gave it, with the date and
+the source, and never decides one on its own.
+
+`status` is empty or `open` (unanswered), `prefilled` (astro-kit wrote the answer from
+the questions asked at `astro-kit new`; the owner confirms it), `partly answered`,
+`answered`, or `n/a`. `bun run doctor` counts the rows that are empty or `open`.
+
+`blocks` names exactly what cannot proceed while the row is open with no default.
+
+| id | question | status | answer | default if open | blocks |
+|---|---|---|---|---|---|
+| 1 | What the site is: the organisation's real name, what it does, who the site is for, and the one action a visitor should take | | | Placeholder copy stays, and `bun run doctor` counts it. | launch |
+| 2 | Site language, and whether a second one is needed | prefilled | [[ 'English' if language == 'en' else 'Bahasa Indonesia' ]] (`language: [[ language ]]`). Whether a second language is needed is not answered. | One language. A second one is a routing and content change, not a setting. | nothing |
+| 3 | Who writes the copy | | | The owner supplies it. A session never invents copy, and every string that needs a fact stays a `Replace this` placeholder. | launch |
+| 4 | Design source: a Figma file, a brand guideline, reference sites to measure, or none | | | The neutral tokens in `src/styles/global.css` stay. | design pass |
+| 5 | GitHub owner and repository name | | | No default. | first push, CI, previews |
+| 6 | Which Cloudflare account holds the site, named by the owner | | | No default, and never read from a cached `wrangler` login. | first deploy |
+| 7 | Domain, and which host is canonical (apex or `www`) | [% if site_host %]prefilled[% else %]open[% endif %] | [% if site_host %]`[[ site_host ]]`, route mode `[[ route_mode ]]`.[% endif %] | No default for the domain. Proposed for the host: `www` canonical with the apex redirected at the edge. Until `site_host` is set the build uses a placeholder origin and CI refuses a production deploy. | production deploy |
+| 8 | Does that hostname already have a DNS record or a site behind it | | | No default. If it does, use `route_mode: zone_route` and read the runbook's step 5 first. | domain cutover |
+| 9 | CMS: Keystatic on or off, the Keystatic Cloud project as `<team>/<project>`, and who edits | [% if use_keystatic %]partly answered[% else %]prefilled[% endif %] | [% if use_keystatic %]Keystatic is on. The Cloud project and the editors are not answered.[% else %]Keystatic is off. Content changes are pull requests.[% endif %] | [% if use_keystatic %]Without a Cloud project the deployed admin cannot sign in; local editing works.[% else %]Nothing to decide.[% endif %] | [% if use_keystatic %]editing on the live site[% else %]nothing[% endif %] |
+| 10 | Forms: which ones, which inbox each one delivers to, and the Web3Forms plan | [% if use_web3forms %]partly answered[% else %]prefilled[% endif %] | [% if use_web3forms %]One contact form on `/contact/`. The inbox and plan are not answered.[% else %]No form. `/contact/` shows contact details only.[% endif %] | [% if use_web3forms %]Until `[[ env_prefix ]]WEB3FORMS_KEY` is set the form renders disabled with a message.[% else %]Nothing to decide.[% endif %] | [% if use_web3forms %]launch (the access key and its inbox)[% else %]nothing[% endif %] |
+| 11 | Trackers, if any | [% if use_analytics %]partly answered[% else %]prefilled[% endif %] | [% if use_analytics %]Consent-gated component with providers `[[ analytics_providers | join(', ') ]]` available and every id unset. Which ones run is not answered.[% else %]No analytics component.[% endif %] | [% if use_analytics %]Every id stays unset, so the site ships zero analytics bytes and no consent banner.[% else %]Nothing to decide.[% endif %] | [% if use_analytics %]turning a tracker on, together with the privacy text (row 13)[% else %]nothing[% endif %] |
+| 12 | URL shape: directory format, trailing slash, English slugs | answered | Directory format with a trailing slash on every internal link, English slugs. Set by the kit and checked by `.claude/rules/url-shape.md`. | | nothing |
+| 13 | Legal pages: who supplies the privacy and terms text | | | The owner supplies it. Both pages stay `draft: true`, out of the sitemap and marked as drafts, and no session writes legal text. | launch |
+[%- if use_claude_cloud %]
+| 14 | Claude Code cloud sessions: is the Claude GitHub App installed on the repository owner | | | Without it a cloud session cannot clone the repository. See `docs/claude-cloud.md`. | cloud sessions |
+[%- else %]
+| 14 | Claude Code cloud sessions | n/a | `use_claude_cloud` is off. | | nothing |
+[%- endif %]
+[%- if intake != 'none' %]
+| 15 | Intake path | prefilled | `[[ intake ]]`: [% if intake == 'rebuild' %]an existing live site moves to this stack. `audit/` holds the inventory and the redirect map.[% else %]a new site built from the owner's narrative and references.[% endif %] `spec/` holds the approved copy. | | nothing |
+| 16 | Who approves copy, by name | | | No default. Only that person sets a spec file to `approved`, and the file records their name and the date. | approving any page |
+| 17 | Launch: which `route_mode`, and when | prefilled | `route_mode` is `[[ route_mode ]]`. While it is `none` the spec gates only report and nothing reaches the real hostname. | Stay on `none` until every built route is approved and `bun run gate -- --production` is clean. | launch |
+[%- endif %]
+[%- if intake == 'rebuild' %]
+| 18 | Legacy host | prefilled | `[[ legacy_url ]]` is crawled by `astro-kit audit` and verified by `astro-kit check-map`. | | nothing |
+| 19 | Content source: the CMS's own export or the scraped HTML | | | The export when the CMS offers one (WordPress WXR, Statamic flat files), kept under `content-source/`. `audit/pages/` is the fallback. | content migration |
+| 20 | Content freeze before cutover | | | No default. Without a freeze, new legacy URLs arrive after the last audit, with their default row (an unfetched page as `pending`). | cutover |
+| 21 | Legacy URL shape: kept unslashed paths answer a 307 to the slashed form | prefilled | Accepted as the fallback. This kit serves directory URLs with a trailing slash, and `html_handling` answers 307 for the unslashed form. `bun run check:parity` asks for an exact 301 per kept unslashed path (`slash-301`) and prints the lines; check one with `curl -sI` after the first deploy. | Accepted. | nothing |
+[%- endif %]

@@ -1,0 +1,104 @@
+---
+paths:
+  - "src/components/ContactForm.tsx"
+  - "src/lib/forms.ts"
+  - "src/pages/contact.astro"
+---
+
+# Forms
+
+Read this before touching the contact form or adding another one. Managed by
+astro-kit.
+
+All forms deliver by email through Web3Forms. The reason is maintenance: one
+service, no database, no admin, nothing to patch. When a form choice is open,
+the option with fewer moving parts wins, as long as nothing a visitor sees
+changes.
+
+**An email is the only record of a submission.** There is no log and no
+database, so a message caught by a spam filter is gone. Test delivery to the
+real inbox, spam folder included, before calling a form done.
+
+---
+
+## The shape
+
+```
+src/components/ContactForm.tsx   one island: fields, validation, submit lifecycle
+src/lib/forms.ts                 the endpoint, pure validators, the subject builder
+src/pages/contact.astro          reads the access key and passes it as a prop
+```
+
+A second form with a different field shape gets its own component and reuses
+`forms.ts`. Do not grow one component into a configuration language with a
+`type` prop that branches on every field.
+
+Every label, placeholder and message is a prop that comes from `UI.form`, so the
+component stays free of copy and works in either site language.
+
+## Two constraints that are easy to find too late
+
+**File uploads need Web3Forms Pro.** On the free plan the files are dropped and
+the form still reports success, which is the worst failure available because
+nobody finds out. Any form with a file input blocks launch until the plan is
+confirmed in `docs/decisions.md`.
+
+**Personal data passes through a third party.** Anything beyond a name, an email
+and a message (an ID number, bank details, health data, data about a child)
+raises a data protection question under Indonesia's UU PDP (Law 27 of 2022).
+That question belongs to the owner. Record it in `docs/decisions.md` before
+building the field, and never log, echo or persist such values in the site's own
+code.
+
+## Web3Forms cannot route
+
+It sends one email to one recipient per access key. If a form needs sorting
+(sales versus support, an "I am a" selector), the value rides in the subject line
+and as its own submitted field, and the owner sets up a mail rule. Say so in the
+pull request rather than implying the routing works.
+
+**Build the subject inside the component, from a value the form submits.** Never
+keep it as a config string with a placeholder: that builds clean, deploys clean,
+and reaches the inbox as literal braces. `buildContactSubject` collapses line
+breaks so a pasted name cannot break the mail header.
+
+## The honeypot
+
+`botcheck` is an input pulled off-screen with position and marked `aria-hidden`,
+never `display: none`, because some bots skip a field hidden that way. A filled
+one means a bot filled every input: report success without sending, so the bot
+gets no signal that it was caught.
+
+## A missing access key disables the form, it does not fail the build
+
+An empty key renders every field and the submit button disabled, with a visible
+message. `handleSubmit` returns before `fetch`, so no request is ever made in
+that state. The form must not silently "succeed" without sending anything.
+
+The page reads the key as `(import.meta.env.<prefix>WEB3FORMS_KEY ?? '').trim()`
+in its frontmatter (the prefix is in `.env.example`), so the island works with
+either environment naming.
+
+## Validation
+
+Validation runs on submit, not on every keystroke. Four things travel together
+and none is optional:
+
+- each error is tied to its input with `aria-describedby` and `aria-invalid`
+- the error text carries `role="alert"`
+- colour is never the only signal: an invalid field also gets visible text and a
+  heavier border
+- on a failed submit, focus moves to the first invalid field
+
+Inputs are uncontrolled. State is only `status` and `errors`; values are read
+from `new FormData(form)` at submit time.
+
+Give each control an explicit height, so a webfont swap cannot resize several
+controls at once.
+
+## Analytics
+
+A successful submit dispatches the track event for `contact_form_submit` as a
+literal string, because `src/kit/analytics.ts` must never enter a client bundle.
+The event is listed in `src/lib/analytics-events.ts`; the check script fails the
+build if the two drift apart.

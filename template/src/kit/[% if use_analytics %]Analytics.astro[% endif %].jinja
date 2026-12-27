@@ -1,0 +1,294 @@
+[%- set has_ga = 'ga4' in analytics_providers -%]
+[%- set has_gtm = 'gtm' in analytics_providers -%]
+[%- set has_clarity = 'clarity' in analytics_providers -%]
+[%- set has_pixel = 'meta_pixel' in analytics_providers -%]
+[%- set has_google = has_ga or has_gtm -%]
+---
+/**
+ * The <head> half of the analytics layer: the consent bootstrap, the provider
+ * loaders and the data-track event fan-out. Layout renders it in <head> after
+ * <Seo />. Managed by astro-kit.
+ *
+ * THE BANNER IS NOT RENDERED FROM HERE. A <div> and a <button> are invalid in
+ * <head>: the parser closes head at the div and re-inserts the block at the
+ * front of <body>, ahead of the skip link that should be the first tab stop.
+ * Scripts are valid in <head> and stay here; ConsentBanner renders after the
+ * footer.
+ *
+ * WITH NO PROVIDER CONFIGURED THIS RENDERS NOTHING: no script, no seam. Default
+ * off means zero analytics bytes in dist/, not a script that decides at runtime.
+ * Provider hosts are assembled below and passed in, so a provider without an id
+ * leaves no trace of its host in the HTML either.
+ *
+ * ONLY RESOLVED PRIMITIVES GO THROUGH define:vars. Never the settings object,
+ * whose field names would print into the HTML.
+ *
+ * EVERY PROVIDER SCRIPT IS INJECTED FROM THE is:inline BOOTSTRAP. A bundled,
+ * Vite-processed <script> is hoisted into a shared chunk that ships whether or
+ * not the page rendered it, so gating one with a JS `if` gates nothing.
+ */
+import {
+  CONSENT_DENIED_EVENT,
+  CONSENT_GRANTED_EVENT,
+  CONSENT_MAX_AGE_MS,
+  CONSENT_SEAM,
+  CONSENT_STORAGE_KEY,
+  TRACK_EVENT,
+  consentVersion,
+  hasAnyProvider,
+  readAnalyticsConfig,
+} from './analytics';
+
+const config = readAnalyticsConfig();
+const enabled = hasAnyProvider(config);
+const ids = config.ids;
+
+const bootstrapVars = {
+[%- if has_ga %]
+  gaId: ids.ga4 ?? '',
+  gaSrc: ids.ga4 ? `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(ids.ga4)}` : '',
+[%- endif %]
+[%- if has_gtm %]
+  gtmId: ids.gtm ?? '',
+  gtmSrc: ids.gtm ? `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(ids.gtm)}` : '',
+[%- endif %]
+[%- if has_clarity %]
+  claritySrc: ids.clarity ? `https://www.clarity.ms/tag/${encodeURIComponent(ids.clarity)}` : '',
+[%- endif %]
+[%- if has_pixel %]
+  pixelId: ids.meta_pixel ?? '',
+  pixelSrc: ids.meta_pixel ? 'https://connect.facebook.net/en_US/fbevents.js' : '',
+[%- endif %]
+  seam: CONSENT_SEAM,
+  storageKey: CONSENT_STORAGE_KEY,
+  consentVersion: consentVersion(config),
+  consentMaxAgeMs: CONSENT_MAX_AGE_MS,
+  grantedEvent: CONSENT_GRANTED_EVENT,
+  deniedEvent: CONSENT_DENIED_EVENT,
+  trackEvent: TRACK_EVENT,
+  disabledEvents: Array.from(config.disabledEvents),
+};
+---
+
+{
+  enabled && (
+    <script is:inline define:vars={bootstrapVars}>
+      (function () {
+        function loadScript(src) {
+          var script = document.createElement('script');
+          script.async = true;
+          script.src = src;
+          document.head.appendChild(script);
+        }
+[%- if has_google %]
+
+        // Consent Mode v2: every signal denied BEFORE any Google script is
+        // requested, so the first ping already carries "denied".
+        window.dataLayer = window.dataLayer || [];
+        function gtag() {
+          window.dataLayer.push(arguments);
+        }
+        window.gtag = gtag;
+        gtag('consent', 'default', {
+          ad_storage: 'denied',
+          ad_user_data: 'denied',
+          ad_personalization: 'denied',
+          analytics_storage: 'denied',
+        });
+
+        // Google loaders go in only while the stored decision is not 'denied',
+        // so a visitor who said no never has gtag.js or gtm.js requested.
+        var googleLoaded = false;
+        function loadGoogle() {
+          if (googleLoaded) return;
+          googleLoaded = true;
+[%- if has_ga %]
+          if (gaId) {
+            gtag('js', new Date());
+            gtag('config', gaId);
+            loadScript(gaSrc);
+          }
+[%- endif %]
+[%- if has_gtm %]
+          if (gtmId) {
+            window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+            loadScript(gtmSrc);
+          }
+[%- endif %]
+        }
+[%- endif %]
+[%- if has_clarity %]
+
+        // Clarity has no load-but-stay-quiet mode, so it is not requested at
+        // all until consent is granted. The asymmetry with Google is deliberate.
+        var clarityLoaded = false;
+        function loadClarity() {
+          if (!claritySrc || clarityLoaded) return;
+          clarityLoaded = true;
+          window.clarity =
+            window.clarity ||
+            function () {
+              (window.clarity.q = window.clarity.q || []).push(arguments);
+            };
+          loadScript(claritySrc);
+        }
+[%- endif %]
+[%- if has_pixel %]
+
+        // Meta Pixel is treated like Clarity: nothing is requested before consent.
+        var pixelLoaded = false;
+        function loadPixel() {
+          if (!pixelId || pixelLoaded) return;
+          pixelLoaded = true;
+          if (!window.fbq) {
+            var fbq = (window.fbq = function () {
+              if (fbq.callMethod) fbq.callMethod.apply(fbq, arguments);
+              else fbq.queue.push(arguments);
+            });
+            if (!window._fbq) window._fbq = fbq;
+            fbq.push = fbq;
+            fbq.loaded = true;
+            fbq.version = '2.0';
+            fbq.queue = [];
+          }
+          loadScript(pixelSrc);
+          window.fbq('init', pixelId);
+          window.fbq('track', 'PageView');
+        }
+[%- endif %]
+
+        // The stored record is JSON: {v, c, t}. A record written under another
+        // consent version, older than the re-consent window, or stamped in the
+        // future reads as "no decision" and the banner asks again. Re-asking is
+        // a mild annoyance; honouring an unreadable record is consent nobody gave.
+        function readStoredConsent() {
+          var raw = null;
+          try {
+            raw = localStorage.getItem(storageKey);
+          } catch (e) {
+            return null;
+          }
+          if (!raw) return null;
+          var parsed;
+          try {
+            parsed = JSON.parse(raw);
+          } catch (e) {
+            return null;
+          }
+          if (!parsed || parsed.v !== consentVersion) return null;
+          if (parsed.c !== 'granted' && parsed.c !== 'denied') return null;
+          var age = Date.now() - Number(parsed.t);
+          if (!isFinite(age) || age < 0 || age > consentMaxAgeMs) return null;
+          return parsed.c;
+        }
+
+        function writeStoredConsent(choice) {
+          try {
+            localStorage.setItem(storageKey, JSON.stringify({ v: consentVersion, c: choice, t: Date.now() }));
+          } catch (e) {}
+        }
+
+        // The one source of truth for "may this page talk to a provider".
+        var consentState = readStoredConsent();
+
+        // THE SAME FUNCTION SERVES THE BANNER AND THE RESTORE FROM STORAGE. A
+        // looser copy for the restore would silently raise consent from the
+        // second page onward, and testing one page never shows it. A restore
+        // must not rewrite the record: that would renew the timestamp on every
+        // page load and the 182-day expiry would never arrive.
+        function grantConsent(restored) {
+          consentState = 'granted';
+[%- if has_google %]
+          gtag('consent', 'update', { analytics_storage: 'granted' });
+          loadGoogle();
+[%- endif %]
+[%- if has_clarity %]
+          loadClarity();
+[%- endif %]
+[%- if has_pixel %]
+          loadPixel();
+[%- endif %]
+          if (!restored) writeStoredConsent('granted');
+          window.dispatchEvent(new CustomEvent(grantedEvent));
+        }
+
+        function denyConsent() {
+          consentState = 'denied';
+[%- if has_google %]
+          gtag('consent', 'update', { analytics_storage: 'denied' });
+[%- endif %]
+          writeStoredConsent('denied');
+          window.dispatchEvent(new CustomEvent(deniedEvent));
+        }
+
+        // The seam ConsentBanner calls into. This script runs in <head> and the
+        // banner at the end of <body>, so the seam always exists first.
+        // getDecision() exists so the banner never parses the record: its
+        // format, version and expiry are read in exactly one place.
+        window[seam] = {
+          grant: function () {
+            grantConsent(false);
+          },
+          deny: denyConsent,
+          getDecision: function () {
+            return consentState;
+          },
+        };
+
+        if (consentState === 'granted') grantConsent(true);
+[%- if has_google %]
+        else if (consentState === null) loadGoogle();
+[%- endif %]
+        // 'denied' stays denied until the record expires. null: the banner
+        // shows itself and calls grant() or deny().
+
+        // One fan-out point for every conversion, whether it arrives as a click
+        // on a [data-track] element or as a dispatched track event. Nothing is
+        // sent while consent is not granted, and that check is ours: relying on
+        // a provider to drop events under a denied signal is an assumption about
+        // someone else's library. Reject carries no data-track for the same
+        // reason, rejecting analytics must not itself be analytics.
+        function track(name, params) {
+          if (!name) return;
+          if (consentState !== 'granted') return;
+          if (disabledEvents.indexOf(name) !== -1) return;
+          params = params || {};
+[%- if has_ga %]
+          if (gaId && window.gtag) window.gtag('event', name, params);
+[%- endif %]
+[%- if has_gtm %]
+          if (gtmId) window.dataLayer.push(Object.assign({ event: name }, params));
+[%- endif %]
+[%- if has_clarity %]
+          if (window.clarity) window.clarity('event', name);
+[%- endif %]
+[%- if has_pixel %]
+          if (window.fbq) window.fbq('trackCustom', name, params);
+[%- endif %]
+        }
+
+        // Accept still records itself: the banner's own click handler runs on
+        // the button (target phase) and grants consent before the event bubbles
+        // to this document listener.
+        document.addEventListener('click', function (event) {
+          var el = event.target && event.target.closest ? event.target.closest('[data-track]') : null;
+          if (!el) return;
+          var params = {};
+          for (var i = 0; i < el.attributes.length; i++) {
+            var attr = el.attributes[i];
+            if (attr.name.indexOf('data-track-') === 0) {
+              // data-track-foo-bar="x" becomes params.foo_bar = "x"
+              params[attr.name.slice('data-track-'.length).replace(/-/g, '_')] = attr.value;
+            }
+          }
+          track(el.getAttribute('data-track'), params);
+        });
+
+        window.addEventListener(trackEvent, function (event) {
+          var detail = (event && event.detail) || {};
+          track(detail.name, detail.params);
+        });
+      })();
+    </script>
+  )
+}

@@ -1,0 +1,5 @@
+#!/usr/bin/env bun
+// astro-kit CLI entry. Kept free of type syntax so it parses without a .ts extension.
+import { main } from '../src/cli.ts';
+
+process.exit(await main(process.argv.slice(2)));

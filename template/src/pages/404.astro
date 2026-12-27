@@ -1,0 +1,24 @@
+---
+/**
+ * The 404 page. Built with `noindex` and left out of the sitemap.
+ * wrangler.jsonc's `not_found_handling: "404-page"` serves dist/404.html with
+ * a real 404 status, which is the signal that matters; the meta tag guards
+ * the case the status cannot, a crawler fetching /404.html directly.
+ */
+import Button from '../components/Button.astro';
+import Section from '../components/Section.astro';
+import Layout from '../layouts/Layout.astro';
+import { UI } from '../lib/ui';
+---
+
+<Layout noindex>
+  <Section id="not-found" aria-labelledby="not-found-heading">
+    <div class="max-w-text">
+      <h1 id="not-found-heading" class="text-display">{UI.notFound.heading}</h1>
+      <p class="mt-6 text-lead text-muted">{UI.notFound.body}</p>
+      <div class="mt-8">
+        <Button href="/">{UI.notFound.cta}</Button>
+      </div>
+    </div>
+  </Section>
+</Layout>

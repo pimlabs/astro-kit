@@ -1,0 +1,403 @@
+# astro-kit: the questions every site answers, and which template files are
+# STARTER (written once by `new`, then owned by the site) rather than MANAGED
+# (kept current by `update`). Every per-site difference in a managed file is a
+# question here, never a hand edit: answers never conflict on update, edits do.
+#
+# Templates use [[ ]] / [% %] / [# #] so Astro/JSX braces and GitHub Actions
+# ${{ }} pass through untouched. Defaults, `when` and `validate` are templates
+# over the answers given so far, so a question may only refer to earlier ones.
+#
+# ask: core questions are prompted by `new` and `adopt`; advanced ones take
+# their default unless given with --set key=value.
+
+# The layout of this file and of template/. A CLI that reads only lower numbers
+# stops before it writes. When to raise it: docs/guide/04-kit-maintenance.md.
+format: 1
+
+starter:
+  - package.json
+  - astro.config.mjs
+  - tsconfig.json
+  - README.md
+  - AGENTS.md
+  - CLAUDE.md
+  - ROADMAP.md
+  - docs/decisions.md
+  - .env.example
+  - .gitignore
+  - .claude/settings.json
+  - keystatic.config.ts
+  - keystatic/**
+  - src/content.config.ts
+  - src/content/**
+  - src/data/**
+  - src/layouts/**
+  - src/components/**
+  - src/lib/**
+  - src/styles/**
+  - src/assets/**
+  - src/icons/**
+  - src/pages/*.astro
+  - src/pages/*.ts
+  - src/pages/open-graph/**
+  - src/pages/blog/**
+  - public/_redirects
+  - public/favicon.ico
+  - public/apple-touch-icon.png
+  - public/icon-192.png
+  - public/icon-512.png
+  - public/site.webmanifest
+  - spec/**
+  - audit/**
+
+questions:
+  # -------------------------------------------------------------------------
+  # Identity
+  # -------------------------------------------------------------------------
+
+  - name: site_name
+    type: str
+    ask: core
+    help: Human name of the site, used in file headers.
+    default: My Site
+    # It lands in // and # comments, such as the first lines of wrangler.jsonc, which a line break ends.
+    validate: >-
+      [% if not (site_name | trim) %]site_name is required.[% elif site_name | regex_search('[\\r\\n]') %]Keep it on one line.[% endif %]
+
+  - name: site_description
+    type: str
+    ask: core
+    help: >-
+      One sentence describing the site. Seeds the default meta description,
+      the llms.txt summary and the JSON-LD description (site-settings
+      seo.defaultDescription). Editable later in the admin.
+    default: Replace this sentence with what the site is for, in one line.
+    validate: >-
+      [% if not site_description or not (site_description | trim) %]site_description is required.[% elif (site_description | length) > 160 %]Keep it to 160 characters or fewer.[% endif %]
+
+  - name: site_host
+    type: str
+    ask: core
+    help: >-
+      Canonical hostname, no scheme and no path (e.g. www.example.com). Leave
+      empty while the domain is undecided: CI then refuses production deploys
+      and wrangler.jsonc carries no route.
+    default: ""
+    validate: >-
+      [% if site_host and not (site_host | regex_search('^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)+$')) %]Hostname only, such as www.example.com: no scheme, path, port, spaces or quotes. Write an accented name in its xn-- form.[% endif %]
+
+  - name: language
+    type: choice
+    ask: core
+    help: >-
+      Site language. Sets <html lang>, og:locale, the date format, and every
+      default UI string (consent banner, 404, contact form labels, skip link,
+      nav). Placeholder instructions stay English.
+    choices:
+      - { value: en, label: English }
+      - { value: id, label: Bahasa Indonesia }
+    default: en
+
+  # -------------------------------------------------------------------------
+  # Intake
+  # -------------------------------------------------------------------------
+
+  - name: intake
+    type: choice
+    ask: core
+    help: >-
+      How content reaches this site. new: built from the owner's narrative and
+      references, spec/ holds the approved copy and a gate keeps anything
+      unapproved off production. rebuild: an existing live site moves to this
+      stack; adds audit/, the redirect map and the parity gate. none: no spec
+      layer (adopted sites, or content handled another way).
+    choices:
+      - { value: none, label: "none: no spec layer" }
+      - { value: new, label: "new: a new site from a narrative and references" }
+      - { value: rebuild, label: "rebuild: an existing live site moves to this stack" }
+    default: none
+
+  - name: legacy_url
+    type: str
+    ask: core
+    when: "[[ intake == 'rebuild' ]]"
+    help: >-
+      Origin of the live site being rebuilt, scheme and host only
+      (https://www.example.com). `astro-kit audit` crawls it and
+      `astro-kit check-map` verifies the redirect map against it.
+    default: "[% if site_host %]https://[[ site_host ]][% endif %]"
+    validate: >-
+      [% if not legacy_url %]legacy_url is required for a rebuild.[% elif not (legacy_url | regex_search('^https?://[^/\\s]+$')) %]Scheme and host only, no path and no trailing slash.[% endif %]
+
+  - name: contact_email
+    type: str
+    help: >-
+      Public contact address seeded into site settings (contact.email). Empty
+      renders no email anywhere; set it later in the admin.
+    default: ""
+    validate: >-
+      [% if contact_email and not (contact_email | regex_search('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')) %]That does not look like an email address.[% endif %]
+
+  - name: worker_name
+    type: str
+    help: Cloudflare Worker name. Renaming it later creates a second Worker.
+    default: >-
+      [% if site_host %][[ (site_host | replace('www.', '', 1)).split('.') | first ]]-website[% else %][[ site_name | slugify ]]-website[% endif %]
+    validate: >-
+      [% if not (worker_name | regex_search('^[a-z0-9][a-z0-9-]{0,62}$')) %]Lowercase letters, digits and hyphens only.[% endif %]
+
+  - name: workers_subdomain
+    type: str
+    help: >-
+      The account's own name on workers.dev: `acme` in
+      https://acme-website.acme.workers.dev, which the first deploy prints. The
+      Preview button of the admin needs it to link the preview of a branch. Empty:
+      the button says so on a branch, and works as before on main.
+    default: "[% if site_host | regex_search('[.]workers[.]dev$') %][[ (site_host | replace('.workers.dev', '')).split('.') | last ]][% endif %]"
+    validate: >-
+      [% if workers_subdomain and not (workers_subdomain | regex_search('^[a-z0-9][a-z0-9-]{0,62}$')) %]Only the name between the Worker and .workers.dev: lowercase letters, digits and hyphens.[% endif %]
+
+  - name: compatibility_date
+    type: str
+    help: >-
+      Workers compatibility date. A question on purpose, so a kit update never
+      moves a site's runtime behaviour; bump it deliberately with
+      `astro-kit update --set compatibility_date=YYYY-MM-DD`. Keep it no newer than
+      the date the pinned wrangler supports, or `wrangler dev` refuses to start.
+    default: "2026-09-01"
+    validate: >-
+      [% if not (compatibility_date | regex_search('^20[0-9][0-9]-[01][0-9]-[0-3][0-9]$')) %]Use YYYY-MM-DD.[% endif %]
+
+  - name: route_mode
+    type: choice
+    help: How the production hostname reaches the Worker.
+    choices:
+      - { value: custom_domain, label: "custom_domain: Cloudflare creates the DNS record and certificate on deploy" }
+      - { value: zone_route, label: "zone_route: a route in an existing zone, the DNS record stays as it is" }
+      - { value: none, label: "none: no production hostname yet" }
+    default: "[% if site_host and intake == 'none' %]custom_domain[% else %]none[% endif %]"
+    validate: >-
+      [% if route_mode != 'none' and not site_host %]A route needs site_host; answer none while the domain is undecided.[% endif %]
+
+  - name: zone_name
+    type: str
+    help: The Cloudflare zone the route lives in (usually the apex domain).
+    when: "[[ route_mode == 'zone_route' ]]"
+    default: "[[ site_host | replace('www.', '', 1) ]]"
+    validate: >-
+      [% if not (zone_name | trim) %]zone_name is required for a zone route.[% elif not (zone_name | regex_search('^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)+$')) %]Hostname only, such as example.com: no scheme, path, port, spaces or quotes. Write an accented name in its xn-- form.[% endif %]
+
+  - name: env_prefix
+    type: choice
+    help: >-
+      Prefix on the site URL, form and analytics environment variables.
+      PUBLIC_ when Astro reads them through import.meta.env; empty when they
+      are read at build time through astro:env or loadEnv.
+    choices:
+      - { value: PUBLIC_, label: "PUBLIC_ (PUBLIC_SITE_URL, PUBLIC_GA_MEASUREMENT_ID, ...)" }
+      - { value: "", label: "none (SITE_URL, GA_MEASUREMENT_ID, ...)" }
+    default: PUBLIC_
+
+  # -------------------------------------------------------------------------
+  # Features
+  # -------------------------------------------------------------------------
+
+  - name: use_keystatic
+    type: bool
+    ask: core
+    help: >-
+      The site has a Keystatic admin at /keystatic, in cloud storage mode.
+      Adds its noindex header, the admin data check and the CI assert on its
+      _redirects fallback.
+    default: true
+
+  - name: use_web3forms
+    type: bool
+    ask: core
+    help: >-
+      The site has a Web3Forms form: the build needs its access key, and the
+      flag also gates the /contact/ form island.
+    default: true
+
+  - name: use_whatsapp
+    type: bool
+    ask: core
+    help: >-
+      The site has WhatsApp buttons: a floating one on every page and one on the
+      contact page, each with its own prefilled message. Numbers, texts and the
+      on/off switch live in src/data/whatsapp.json, edited in the admin when
+      use_keystatic is on.
+    default: false
+
+  - name: use_blog
+    type: bool
+    ask: core
+    help: >-
+      The site has a blog at /blog/: articles with a Draft, Published or Archived
+      status and a publish date, categories with a page each, and tags that pick
+      the related articles. Edited in the admin when use_keystatic is on.
+    default: false
+
+  - name: use_analytics
+    type: bool
+    ask: core
+    help: >-
+      The site ships consent-gated analytics. Adds the event catalogue check,
+      the analytics CI asserts and the analytics rule file.
+    default: true
+
+  - name: analytics_providers
+    type: multiselect
+    help: Providers the site's Analytics component can load. A configured id is the on switch.
+    when: "[[ use_analytics ]]"
+    choices:
+      - { value: ga4, label: Google Analytics 4 }
+      - { value: clarity, label: Microsoft Clarity }
+      - { value: meta_pixel, label: Meta Pixel }
+      - { value: gtm, label: Google Tag Manager }
+    default: [ga4, clarity]
+
+  - name: event_prefix
+    type: str
+    help: >-
+      Short prefix the analytics layer uses for the consent record
+      (<prefix>-consent), the window seam (__<prefix>Consent) and the custom
+      event (<prefix>:track). Never change it after launch: that discards
+      every stored consent decision.
+    when: "[[ use_analytics ]]"
+    default: site
+    validate: >-
+      [% if not (event_prefix | regex_search('^[a-z0-9]{1,8}$')) %]1 to 8 lowercase letters or digits.[% endif %]
+
+  - name: use_claude_cloud
+    type: bool
+    ask: core
+    help: >-
+      Set the repo up for full development in Claude Code cloud sessions: a
+      SessionStart hook in .claude/settings.json that runs
+      scripts/claude-cloud-setup.sh (installs bun at bun_version and
+      dependencies only when CLAUDE_CODE_REMOTE is true), plus
+      docs/claude-cloud.md.
+    default: true
+
+  - name: use_sitemap_lastmod
+    type: bool
+    help: Ship scripts/sitemap-lastmod.mjs, per-URL lastmod read from git or from front matter.
+    default: true
+
+  - name: lastmod_routes
+    type: list
+    help: >-
+      Routes backed by exactly one content file, as a list of
+      {route: <regex on the pathname, anchored ^...$>, file: <repo path, $1 allowed>}.
+      Add date: <front matter field, or a list of them> to read the date from
+      the file instead of git, for articles that carry their own dates.
+      A route assembled from several files gets no entry: no date beats a
+      wrong one.
+    when: "[[ use_sitemap_lastmod ]]"
+    default: >-
+      [{ route: "^/privacy-policy/$", file: src/content/pages/privacy.md },
+      { route: "^/terms/$", file: src/content/pages/terms.md }
+      [%- if use_blog %],
+      { route: "^/blog/([^/]+)/$", file: "src/content/posts/$1.md", date: [updatedDate, publishDate] }
+      [%- endif %]]
+
+  # -------------------------------------------------------------------------
+  # Headers
+  # -------------------------------------------------------------------------
+
+  - name: public_cache_paths
+    type: list
+    help: >-
+      Hand-placed, non-fingerprinted paths under public/ that get one day of
+      caching instead of the default (e.g. /images/*, /favicon.ico).
+    default:
+      - /images/*
+      - /icons/*
+      - /favicon.ico
+      - /apple-touch-icon.png
+      - /icon-192.png
+      - /icon-512.png
+      - /site.webmanifest
+      - /open-graph/*
+
+  # -------------------------------------------------------------------------
+  # CI (.github/workflows/deploy.yml)
+  # -------------------------------------------------------------------------
+
+  - name: bun_version
+    type: str
+    help: Bun version CI installs. Keep it equal to the one that wrote bun.lock.
+    default: "1.4.5"
+
+  - name: ci_paths_ignore
+    type: list
+    help: Paths whose changes alone do not trigger a build. Anchored patterns only.
+    default: ["*.md", "openspec/**", "deploy/**", ".vscode/**"]
+    validate: >-
+      [% if '**.md' in ci_paths_ignore %]Never '**.md': it crosses directories and swallows content entries. Use '*.md'.[% endif %]
+
+  - name: ci_checks_before_build
+    type: list
+    help: >-
+      Commands CI runs before the build, in order. A site adopted with no
+      tests must drop "bun test".
+    default: ["bunx --bun astro check", "bun test"]
+    validate: >-
+      [% for c in ci_checks_before_build %][% if c is mapping %]Entry [[ loop.index ]] is not text: put quotes around a command that holds a colon and a space. [% endif %][% endfor %]
+
+  - name: ci_build_command
+    type: str
+    help: The command that produces dist/ (a site whose gate builds, e.g. `bun run verify`, names it here).
+    default: bun run build
+
+  - name: ci_checks_after_build
+    type: list
+    help: Commands CI runs after the build, before the kit's own asserts.
+    default: []
+    validate: >-
+      [% for c in ci_checks_after_build %][% if c is mapping %]Entry [[ loop.index ]] is not text: put quotes around a command that holds a colon and a space. [% endif %][% endfor %]
+
+  - name: ci_check_events
+    type: bool
+    help: Run scripts/check-analytics-events.mjs as its own CI step. Say no when ci_build_command already runs it.
+    when: "[[ use_analytics ]]"
+    default: true
+
+  - name: critical_redirects
+    type: list
+    help: >-
+      Source paths that must stay in public/_redirects (retired URLs with real
+      search equity), each written exactly as the first column of its rule. CI
+      fails when one disappears.
+    default: []
+
+  - name: daily_rebuild
+    type: bool
+    help: >-
+      Rebuild and deploy on the days a publish date arrives, so future-dated
+      entries publish without a push. The schedule runs daily; a day with
+      nothing due stops after one short step. On by default with a blog.
+    default: "[[ use_blog ]]"
+
+  - name: publish_date_fields
+    type: list
+    when: "[[ daily_rebuild ]]"
+    help: >-
+      Front matter or data fields whose date changes what the site shows, such
+      as a publish date or an event date. A scheduled run builds only when one
+      of them falls between the last successful run on main and now. A field
+      missing here means its date never triggers a build.
+    default: ["publishDate"]
+    validate: >-
+      [% for f in publish_date_fields %][% if not (f | regex_search('^[A-Za-z_][A-Za-z0-9_]*$')) %]'[[ f ]]' is not a field name: letters, digits and '_' only. [% endif %][% endfor %][% if not publish_date_fields %]List at least one field, or set daily_rebuild to false.[% endif %]
+
+  - name: cloudflare_secrets_set
+    type: bool
+    help: >-
+      CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID exist in the repo. While
+      false, deploy and preview are SKIPPED with a notice instead of failing.
+      A new repository has none yet; once they exist, run
+      `astro-kit update --set cloudflare_secrets_set=true` so a missing token
+      fails loudly again.
+    default: false

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Contact | Fixture Studio</title><meta name="description" content="Write to us."><link rel="stylesheet" href="/style.css">
+<script>window.dataLayer=[];function gtag(){dataLayer.push(arguments)};gtag('config','G-TEST12345');</script></head>
+<body><main>
+<h1>Contact</h1>
+<form id="apply" action="/apply" method="post" enctype="multipart/form-data">
+<label for="n">Full name</label><input id="n" name="fullname" required>
+<label>Email address <input type="email" name="email" required></label>
+<select name="topic"><option>Sales</option><option>Support</option></select>
+<input type="file" name="cv">
+<input type="hidden" name="_wpnonce" value="SECRET123">
+<fieldset><legend>Contact by</legend><input type="radio" name="via" value="phone"><input type="radio" name="via" value="email"></fieldset>
+<textarea name="message" placeholder="Your message"></textarea>
+<button type="submit">Send</button>
+</form>
+<form id="news" class="newsletter" action="https://forms.example.net/subscribe" method="post">
+<input type="email" name="email" aria-label="Your email" required><button type="submit">Subscribe</button>
+</form>
+</main></body>
+</html>

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Rejects a commit message whose first line is not a Conventional Commit, and any attribution line.
+# Git runs it through core.hooksPath: `git config --system core.hooksPath .githooks` in the Claude
+# Project environment, `git config core.hooksPath .githooks` in a laptop clone. Plain POSIX sh.
+
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+
+fail() {
+  printf 'commit-msg: %s\n' "$1" >&2
+  exit 1
+}
+
+# Git drops comment lines, and everything below the scissors line of `commit -v`, only after this hook.
+msg=$(sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$1")
+header=$(printf '%s\n' "$msg" | awk 'NF { print; exit }')
+
+case $header in
+  'Merge '* | 'Revert "'*) ;;
+  *)
+    printf '%s\n' "$header" | grep -Eq "^($types)(\([^()]+\))?!?: [^[:space:]]" ||
+      printf '%s\n' "$header" | grep -Eq '^Release v[0-9]+\.[0-9]+\.[0-9]+$' ||
+      fail "the first line is not a Conventional Commit: '$header'
+  expected <type>[(scope)][!]: <description>, with <type> one of: $(printf '%s' "$types" | tr '|' ' ')
+  merge commits, git's own 'Revert \"...\"' and 'Release vX.Y.Z' are accepted too"
+    ;;
+esac
+
+attribution=$(printf '%s\n' "$msg" | grep -Ein '^[[:space:]]*(co-authored-by|claude-session)[[:space:]]*:|generated (with|by) \[?claude code')
+[ -z "$attribution" ] || fail "attribution lines are not allowed in this repo's commits; remove:
+$attribution"
+
+exit 0

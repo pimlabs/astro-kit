@@ -1,0 +1,24 @@
+import { icons } from '@iconify-json/lucide';
+import { menuIconStyle } from '../src/kit/admin-menu';
+
+// The icon of each item in the admin menu: a key of keystatic.config.ts, and a
+// name from https://lucide.dev/icons. Add a line with every new collection or
+// singleton. The admin page (src/pages/keystatic/) prints the result.
+export default menuIconStyle(icons, {
+[%- if use_blog %]
+  posts: 'newspaper',
+  categories: 'folder',
+  tags: 'tag',
+[%- endif %]
+  contactPage: 'mail',
+  privacy: 'shield',
+  terms: 'scroll-text',
+  siteSettings: 'settings',
+  header: 'panel-top',
+[%- if use_whatsapp %]
+  whatsapp: 'message-circle',
+[%- endif %]
+[%- if use_analytics %]
+  analytics: 'chart-column',
+[%- endif %]
+});

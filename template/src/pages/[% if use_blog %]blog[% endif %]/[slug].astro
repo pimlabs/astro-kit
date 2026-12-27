@@ -1,0 +1,88 @@
+---
+/** One article: /blog/<slug>/. */
+import { Image } from 'astro:assets';
+import { render } from 'astro:content';
+import ArticleCard from '../../components/ArticleCard.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import Prose from '../../components/Prose.astro';
+import Section from '../../components/Section.astro';
+import { relatedTo } from '../../kit/blog';
+import Layout from '../../layouts/Layout.astro';
+import { BLOG_PATH, blogSeo, getArticles, type Article } from '../../lib/articles';
+import { shareImage } from '../../lib/share-image';
+import { UI, formatDate } from '../../lib/ui';
+
+export async function getStaticPaths() {
+  return (await getArticles()).map((article) => ({ params: { slug: article.slug }, props: { article } }));
+}
+
+const { article } = Astro.props as { article: Article };
+const { Content } = await render(article.entry);
+const related = relatedTo(article, await getArticles(), 3);
+const updated = article.updatedDate && article.updatedDate > article.publishDate ? article.updatedDate : null;
+const crumbs = [
+  { label: UI.nav.home, href: '/' },
+  { label: UI.blog.title, href: BLOG_PATH },
+  { label: article.title, href: article.path },
+];
+---
+
+<Layout
+  {...await blogSeo(article.path)}
+  {...await shareImage(article.cover, article.coverAlt)}
+  article={{
+    headline: article.title,
+    publishedDate: article.publishDate,
+    modifiedDate: updated,
+    section: article.categoryName,
+  }}
+  crumbs={crumbs}
+>
+  <article>
+    <Section id="article-hero" space="tight" aria-labelledby="article-heading">
+      <Breadcrumbs items={crumbs} />
+      <h1 id="article-heading" class="mt-4 max-w-text text-display">{article.title}</h1>
+      <p class="mt-4 flex flex-wrap gap-x-4 text-small text-muted">
+        <span>{UI.blog.published} <time datetime={article.publishDate}>{formatDate(article.publishDate)}</time></span>
+        {updated && <span>{UI.blog.updated} <time datetime={updated}>{formatDate(updated)}</time></span>}
+        <span>{UI.blog.minutes(article.minutes)}</span>
+      </p>
+      {
+        article.cover && (
+          <div class="mt-8 max-w-text">
+            <Image
+              src={article.cover}
+              alt={article.coverAlt}
+              width={1200}
+              widths={[480, 800, 1200]}
+              sizes="(min-width: 42rem) 40rem, 100vw"
+              loading="eager"
+              fetchpriority="high"
+            />
+          </div>
+        )
+      }
+    </Section>
+
+    <Section id="article-body" space="tight">
+      <Prose><Content /></Prose>
+    </Section>
+  </article>
+
+  {
+    related.length > 0 && (
+      <Section id="related" tone="surface" aria-labelledby="related-heading">
+        <h2 id="related-heading" class="text-heading">
+          {UI.blog.related}
+        </h2>
+        <ul class="mt-10 grid gap-6 md:grid-cols-3">
+          {related.map((other) => (
+            <li>
+              <ArticleCard article={other} as="h3" />
+            </li>
+          ))}
+        </ul>
+      </Section>
+    )
+  }
+</Layout>

@@ -1,0 +1,336 @@
+import { fields, singleton } from '@keystatic/core';
+import { counted, withLinks } from '../../src/kit/admin-fields';
+import { PHONE_NUMBER, WEB_ADDRESS, orEmpty } from '../../src/lib/field-rules';
+import { SOCIAL_PLATFORMS } from '../../src/lib/social';
+[%- if use_analytics %]
+import { ANALYTICS_EVENTS } from '../../src/lib/analytics-events';
+[%- endif %]
+[%- if use_whatsapp %]
+import { WHATSAPP_NUMBER } from '../../src/lib/whatsapp-link';
+[%- endif %]
+
+// Two rules govern the text fields below.
+//
+// Rule 1: `text()` computes `min = Math.max(isRequired ? 1 : 0, min)`, so a
+// field with `isRequired: true` can never be saved blank. Help text on a
+// required field says so instead of describing an empty state the editor can
+// never reach.
+//
+// Rule 2: `validation.pattern.regex` runs against the raw value, including the
+// empty string. A non-required field with a plain pattern therefore can never
+// be saved empty either, so every optional pattern starts with `^$|`, or goes
+// through `orEmpty()`.
+
+export const settingsSingletons = {
+  // Read by `src/lib/site-settings.ts` as a plain JSON import, not through
+  // `astro:content`, so `format` must stay json. Anything else resolves to a
+  // shape the reader rejects and takes the build down rather than emptying the
+  // admin. The keys here mirror src/data/site-settings.json one to one.
+  siteSettings: singleton({
+    label: 'Site settings',
+    path: 'src/data/site-settings',
+    format: { data: 'json' },
+    schema: withLinks({
+      identity: fields.object(
+        {
+          name: fields.text({
+            label: 'Site name',
+            description:
+              'How the organisation is named in the browser tab, in link previews and in the footer copyright line. Cannot be saved empty, because the name appears on every page.',
+            validation: { isRequired: true },
+          }),
+          legalName: fields.text({
+            label: 'Registered legal name',
+            description:
+              'The name on the company registration, if it differs from the one above. Search engines read this; visitors never see it. Empty: the site name is used.',
+          }),
+          alternateName: fields.text({
+            label: 'Also known as',
+            description:
+              'A second name people search for, given to search engines only. Empty: nothing is sent.',
+          }),
+          tagline: fields.text({
+            label: 'Tagline',
+            description:
+              'One line saying what the organisation does. Used on the machine-readable summary page that AI assistants read. Empty: that page omits the line.',
+          }),
+          statement: fields.text({
+            label: 'Statement (footer)',
+            description:
+              'The paragraph printed in the footer of every page. Keep it to two sentences. Empty: the footer prints no statement.',
+            multiline: true,
+          }),
+        },
+        { label: 'Identity' }
+      ),
+
+      seo: fields.object(
+        {
+          defaultTitle: counted(
+            fields.text({
+              label: 'Default page title',
+              description:
+                'The browser-tab title for the homepage. Around 60 characters reads best in search results; 70 is the hard limit here. Cannot be saved empty.',
+              validation: { isRequired: true, length: { max: 70 } },
+            }),
+            60
+          ),
+          defaultDescription: counted(
+            fields.text({
+              label: 'Default page description',
+              description:
+                'The grey summary line under the link in search results, and the text shown when someone shares a page that has no description of its own. Around 155 characters is the target, because search engines cut the rest off; 160 is the hard limit here. Cannot be saved empty.',
+              multiline: true,
+              validation: { isRequired: true, length: { max: 160 } },
+            }),
+            155
+          ),
+        },
+        { label: 'Search and sharing defaults' }
+      ),
+
+      contact: fields.object(
+        {
+          email: fields.text({
+            label: 'Public email address',
+            description:
+              'Printed on the Contact page and in the footer. This exact string becomes a mailto link, so a stray space or a missing @ produces a button that opens an empty mail window. Empty: no email is shown anywhere.',
+            validation: {
+              pattern: {
+                regex: /^$|^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+                message:
+                  'That does not look like an email address. It needs something before the @, something after it, and a dot in the domain.',
+              },
+            },
+          }),
+          phone: fields.text({
+            label: 'Public phone number',
+            description: 'Printed on the Contact page and in the footer. Empty: no phone number is shown.',
+            validation: {
+              pattern: {
+                regex: orEmpty(PHONE_NUMBER),
+                message: 'Only digits, spaces, a leading +, hyphens, dots and brackets.',
+              },
+            },
+          }),
+        },
+        { label: 'Contact' }
+      ),
+
+      address: fields.object(
+        {
+          lines: fields.array(
+            fields.text({ label: 'Line', validation: { isRequired: true } }),
+            {
+              label: 'Address, as printed in the footer',
+              description:
+                'The short human version, one row per line. A row cannot be left blank: delete the row instead.',
+              itemLabel: (props) => props.value || 'New line',
+            }
+          ),
+          postal: fields.object(
+            {
+              streetAddress: fields.text({ label: 'Building and street' }),
+              addressLocality: fields.text({ label: 'District and city' }),
+              addressRegion: fields.text({ label: 'Province or state' }),
+              postalCode: fields.text({ label: 'Postcode' }),
+              addressCountry: fields.text({
+                label: 'Country code',
+                description: 'Two capital letters, for example ID or GB.',
+                validation: {
+                  pattern: { regex: /^$|^[A-Z]{2}$/, message: 'Two capital letters, for example ID.' },
+                },
+              }),
+            },
+            {
+              label: 'Address for search engines',
+              description:
+                'The complete version, split into the fields search engines and maps read. Nobody sees these on the site. It is only sent when building, district and country code are all filled. Edit it in the same sitting as the lines above, or the printed address and the map pin will disagree.',
+            }
+          ),
+        },
+        { label: 'Address' }
+      ),
+
+      social: fields.array(
+        fields.object({
+          platform: fields.select({
+            label: 'Platform',
+            options: SOCIAL_PLATFORMS.map((platform) => ({
+              label: platform.label,
+              value: platform.value,
+            })),
+            defaultValue: 'instagram',
+          }),
+          // Not fields.url: that one accepts an address without https://.
+          url: fields.text({
+            label: 'Profile address',
+            description:
+              'The full web address of the account, starting with https://. Leave it empty and the icon is not shown at all, which is deliberate: a social icon that goes nowhere is worse than a missing one.',
+            validation: {
+              pattern: {
+                regex: orEmpty(WEB_ADDRESS),
+                message: 'Copy the full address from the browser, starting with https://.',
+              },
+            },
+          }),
+        }),
+        {
+          label: 'Social accounts',
+          description:
+            'Shown as icons in the footer, and told to search engines so they can link the accounts to the organisation. Drag to reorder; the order here is the order in the footer.',
+          itemLabel: (props) => props.fields.platform.value,
+        }
+      ),
+    }),
+  }),
+
+  // Read by `src/lib/editable-texts.ts` as a plain JSON import, so `format` must
+  // stay json. The address behind the button is code, in `src/lib/nav.ts`.
+  header: singleton({
+    label: 'Header',
+    path: 'src/data/header',
+    format: { data: 'json' },
+    schema: {
+      buttonLabel: fields.text({
+        label: 'Button text',
+        description:
+          'The button at the top right of every page, which opens the Contact page, so say something that fits that. Other buttons with the same text change with it. Two or three words fit best on a phone. Empty: a standard text is used.',
+        validation: { length: { max: 24 } },
+      }),
+    },
+  }),
+[%- if use_whatsapp %]
+
+  // Read by `src/lib/whatsapp.ts` as a plain JSON import, so `format` must stay
+  // json. The number rule is imported, so the admin cannot save a number the
+  // site would drop.
+  whatsapp: singleton({
+    label: 'WhatsApp button',
+    path: 'src/data/whatsapp',
+    format: { data: 'json' },
+    schema: {
+      enabled: fields.checkbox({
+        label: 'Show the floating button',
+        defaultValue: false,
+        description:
+          'The button in the bottom right corner of every page. It also needs at least one contact below; with none, nothing is shown.',
+      }),
+      label: fields.text({
+        label: 'Button text',
+        description:
+          'Shown next to the WhatsApp icon. Phones show the icon alone and read this text to screen readers. Empty: a standard text is used.',
+        validation: { length: { max: 40 } },
+      }),
+      message: fields.text({
+        label: 'Message already typed for the visitor',
+        description:
+          'The chat opens with this text ready to send, and the visitor can change it. Empty: the chat opens blank.',
+        multiline: true,
+        validation: { length: { max: 500 } },
+      }),
+      contacts: fields.array(
+        fields.object({
+          name: fields.text({
+            label: 'Name',
+            description: 'What visitors see in the list, such as the name of the branch.',
+            validation: { isRequired: true },
+          }),
+          number: fields.text({
+            label: 'WhatsApp number',
+            description:
+              'Start with + and the country code, and leave out the first 0: a local 08xx number in Indonesia becomes +62 8xx.',
+            validation: {
+              isRequired: true,
+              pattern: {
+                regex: WHATSAPP_NUMBER,
+                message: 'Start with + and the country code, without the first 0. Only digits, spaces and hyphens.',
+              },
+            },
+          }),
+          id: fields.text({
+            label: 'Short id',
+            description:
+              'Lowercase letters, digits and hyphens, different for every contact. Pages use it to pick their own contact, so do not change it once the site is live.',
+            validation: {
+              isRequired: true,
+              pattern: { regex: /^[a-z0-9-]+$/, message: 'Lowercase letters, digits and hyphens only.' },
+            },
+          }),
+        }),
+        {
+          label: 'Contacts',
+          description:
+            'The only place these numbers are kept. With one contact the button opens that chat; with several it shows this list, in this order. The page of one branch opens the chat of that branch.',
+          itemLabel: (props) => props.fields.name.value || 'New contact',
+        }
+      ),
+      pageButton: fields.object(
+        {
+          label: fields.text({
+            label: 'Button text',
+            description: 'For example a text about reservations. Empty: this button is not shown.',
+            validation: { length: { max: 40 } },
+          }),
+          message: fields.text({
+            label: 'Message already typed for the visitor',
+            multiline: true,
+            validation: { length: { max: 500 } },
+          }),
+        },
+        {
+          label: 'Button on the Contact page',
+          description:
+            'A normal button with its own message. It uses the contacts above and shows even when the floating button is off.',
+        }
+      ),
+    },
+  }),
+[%- endif %]
+[%- if use_analytics %]
+
+  // THIS SINGLETON HOLDS NO MEASUREMENT IDS, AND THAT IS DELIBERATE. An id
+  // identifies an external account and differs between environments, so it
+  // lives in the build environment (.env.example). There is no enable tick box
+  // for the same reason: a toggle here plus an id there is two sources for one
+  // answer. A configured id IS the on switch.
+  //
+  // What is left is the event catalogue, which is this site's own content:
+  // which of its actions get counted. Editors can only turn an event off, never
+  // add one.
+  //
+  // No label, description or comment in this file may name a provider's script
+  // host or the consent storage key. This config ships inside the admin bundle
+  // and CI greps dist/ for those strings on a build with no ids.
+  //
+  // `src/kit/analytics.ts` reads the JSON file directly, so `format` must stay
+  // json.
+  analytics: singleton({
+    label: 'Analytics',
+    path: 'src/data/analytics',
+    format: { data: 'json' },
+    schema: {
+      // Generated from ANALYTICS_EVENTS, so the tick boxes cannot drift from
+      // the code: events are only ever added, renamed or removed in
+      // src/lib/analytics-events.ts.
+      events: fields.object(
+        Object.fromEntries(
+          ANALYTICS_EVENTS.map((event) => [
+            event.name,
+            fields.checkbox({
+              label: event.label,
+              defaultValue: true,
+              description: `${event.firedFrom} Recorded under the name ${event.name}. Unticked: this one action stops being counted; everything else keeps working.`,
+            }),
+          ])
+        ),
+        {
+          label: 'What this site measures',
+          description:
+            'One tick box per action the site counts. The list is written by the developers and matches the site exactly: a mismatch stops the build. You can only turn an item off, not add one.',
+        }
+      ),
+    },
+  }),
+[%- endif %]
+};

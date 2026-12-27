@@ -1,0 +1,20 @@
+// Keystatic's local API, injected as a route ONLY while `astro dev` runs
+// (astro.config.mjs).
+//
+// In `local` storage the admin does not touch the filesystem itself: it
+// fetches `/api/keystatic/*` and expects JSON. With no such route Astro answers
+// its 404 page, the admin calls JSON.parse on `<!doctype html>`, and the screen
+// reads "Unable to load collection: Unexpected token '<'". The error names
+// JSON, so it reads like a data problem when it is a missing route.
+//
+// It is dev-only because it is a server endpoint (`prerender = false`) and a
+// static build with no adapter cannot emit one. Production uses `cloud`
+// storage, where Keystatic Cloud brokers the GitHub reads and writes from the
+// browser, so the origin serves no API. If that ever changes, the build needs
+// an adapter, which is a decision about the whole site rather than this file.
+import { makeHandler } from '@keystatic/astro/api';
+import keystaticConfig from '../../keystatic.config';
+
+export const prerender = false;
+
+export const ALL = makeHandler({ config: keystaticConfig });

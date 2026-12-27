@@ -1,0 +1,54 @@
+// The git history behind check-spec.mjs: which text a file held at each commit. Managed by astro-kit.
+import { spawnSync } from 'node:child_process';
+
+export const TEXT = /\.(json|ya?ml|md|mdx|mdoc)$/;
+/**
+ * The history of the data, content and spec files, read in two git processes however many
+ * files are asked for. The result maps two paths to one [text, text] pair per commit that
+ * `git log -- a b` lists; a text is undefined where the file is missing.
+ */
+export function readHistory(root) {
+  const git = (args, input) => spawnSync('git', args, { cwd: root, input, maxBuffer: Infinity }).stdout ?? Buffer.alloc(0);
+  const raw = git(['log', '--topo-order', '--reverse', '--format=%x01%H %P', '--raw', '--no-abbrev', '--no-renames', '--root', '--diff-merges=first-parent', '--relative', '-z']);
+  const texts = new Map(); // blob id -> text
+  const log = String(raw).split('\x01').slice(1).map((entry) => { // parents before children
+    const [head, ...diff] = entry.split('\0');
+    const [sha, ...parents] = head.trim().split(' ');
+    const changed = new Map(); // path -> blob id, undefined when deleted
+    for (let i = 0; i + 1 < diff.length; i += 2) {
+      if (TEXT.test(diff[i + 1]) && /^(src\/data|src\/content|spec\/content)\//.test(diff[i + 1])) changed.set(diff[i + 1], /^\s*:\S+ \S+ \S+ (?!0+ )(\w+) /.exec(diff[i])?.[1]);
+    }
+    for (const id of changed.values()) if (id) texts.set(id, '');
+    return { sha, parents, changed };
+  });
+  const out = git(['cat-file', '--batch'], [...texts.keys(), ''].join('\n'));
+  let at = 0;
+  for (const id of texts.keys()) {
+    const start = out.indexOf(10, at) + 1, end = start + Number(String(out.subarray(at, start)).split(' ')[2]);
+    texts.set(id, String(out.subarray(start, end)));
+    at = end + 1;
+  }
+  const paths = new Map(); // path -> commit -> blob id
+  const versions = (path) => {
+    if (!paths.has(path)) {
+      const ids = new Map();
+      for (const c of log) ids.set(c.sha, c.changed.has(path) ? c.changed.get(path) : ids.get(c.parents[0]));
+      paths.set(path, ids);
+    }
+    return paths.get(path);
+  };
+  return (a, b) => {
+    const ids = [versions(a), versions(b)], bySha = new Map(log.map((c) => [c.sha, c])), seen = new Set(), found = [];
+    // Git's own walk: a commit equal to one parent leads only to that parent, any other is listed and leads to all.
+    for (const queue = log.length ? [log.at(-1).sha] : []; queue.length; ) {
+      const sha = queue.pop();
+      if (seen.has(sha)) continue;
+      seen.add(sha);
+      const { parents } = bySha.get(sha);
+      const same = parents.length ? parents.find((p) => ids.every((v) => v.get(p) === v.get(sha))) : ids.every((v) => !v.get(sha));
+      if (!same) found.push(ids.map((v) => texts.get(v.get(sha))));
+      queue.push(...(typeof same === 'string' ? [same] : parents));
+    }
+    return found;
+  };
+}

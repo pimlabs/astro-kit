@@ -1,0 +1,390 @@
+#!/usr/bin/env bun
+// Launch-readiness report. Read-only, and offline by default: it never runs
+// wrangler, and without --github it never runs gh or opens a socket, so it
+// cannot act on whichever account a machine has cached. What it cannot see is
+// listed as SKIP, with the runbook step that can.
+//
+//   bun scripts/doctor.mjs            exit 0 nothing blocks launch, 1 something does, 2 cannot run
+//   bun scripts/doctor.mjs --github   also asks GitHub, through gh, which Actions secrets exist on
+//                                     the origin repository. Names only: GitHub never returns a value.
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+[%- if intake != 'none' %]
+import { parseSitemap, readSpec, specFile } from './check-spec.mjs';
+[%- endif %]
+[%- if intake == 'rebuild' %]
+import { parseUrlMap } from './check-parity.mjs';
+[%- endif %]
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const BUN_VERSION = [[ bun_version | dump ]];
+const ENV_PREFIX = [[ env_prefix | dump ]];
+const LEGAL = ['privacy', 'terms'];
+const TEXT_EXT = new Set(['.astro', '.ts', '.tsx', '.js', '.mjs', '.json', '.md', '.mdx', '.css', '.txt', '.webmanifest', '.svg', '.html', '.yml', '.yaml']);
+
+const results = [];
+const add = (level, id, msg, detail = []) => results.push({ level, id, msg, detail });
+const fail = (id, msg, detail) => add('FAIL', id, msg, detail);
+const warn = (id, msg, detail) => add('WARN', id, msg, detail);
+const pass = (id, msg) => add('PASS', id, msg);
+const skip = (id, msg) => add('SKIP', id, msg);
+
+const has = (p) => existsSync(join(ROOT, p));
+const read = (p) => (has(p) ? readFileSync(join(ROOT, p), 'utf8') : null);
+const git = (...args) => {
+  const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+  return { ok: r.status === 0, out: (r.stdout ?? '').trim() };
+};
+
+function cannotRun(why) {
+  console.error(`doctor: ${why}`);
+  process.exit(2);
+}
+
+function walk(dir, out = []) {
+  const abs = join(ROOT, dir);
+  if (!existsSync(abs)) return out;
+  for (const name of readdirSync(abs)) {
+    if (name === 'node_modules' || name === '.astro' || name === 'dist') continue;
+    const rel = join(dir, name);
+    if (statSync(join(ROOT, rel)).isDirectory()) walk(rel, out);
+    else out.push(rel);
+  }
+  return out;
+}
+
+const extOf = (f) => (f.includes('.') ? f.slice(f.lastIndexOf('.')) : '');
+const textFiles = (dirs, exts = TEXT_EXT) => dirs.flatMap((d) => walk(d)).filter((f) => exts.has(extOf(f)));
+const isComment = (line) => /^\s*(\*|\/\/)/.test(line);
+const limit = (rows, n = 12) => (rows.length > n ? [...rows.slice(0, n), `... and ${rows.length - n} more`] : rows);
+
+const args = process.argv.slice(2);
+const unknownArg = args.find((a) => a !== '--github');
+if (unknownArg) cannotRun(`unknown argument ${unknownArg}. The only one is --github.`);
+const ASK_GITHUB = args.includes('--github');
+
+if (typeof Bun === 'undefined' || !Bun.YAML) cannotRun('needs bun 1.2.21 or later (Bun.YAML).');
+if (!has('.astro-kit.yml')) cannotRun('.astro-kit.yml not found. Run it from a site made by astro-kit.');
+
+let meta;
+try {
+  meta = Bun.YAML.parse(read('.astro-kit.yml'));
+} catch (e) {
+  cannotRun(`.astro-kit.yml does not parse: ${e.message}`);
+}
+const A = meta?.answers ?? {};
+const excluded = meta?.excluded ?? [];
+const isExcluded = (p) => excluded.some((e) => p === e || p.startsWith(e.endsWith('/') ? e : `${e}/`));
+const inRepo = git('rev-parse', '--is-inside-work-tree').ok;
+
+// --- toolchain -------------------------------------------------------------
+const wantBun = A.bun_version ?? BUN_VERSION;
+if (Bun.version === wantBun) pass('bun-version', `bun ${Bun.version} matches bun_version`);
+else warn('bun-version', `bun ${Bun.version} here, CI installs ${wantBun}`, ['A lockfile written by another bun can fail --frozen-lockfile in CI.']);
+
+if (!has('bun.lock')) {
+  fail('bun-lock', 'bun.lock is missing', ['Run bun install and commit it: CI installs with --frozen-lockfile.']);
+} else if (!inRepo) {
+  skip('bun-lock', 'bun.lock exists; not a git repository, so tracking is unchecked');
+} else if (!git('ls-files', '--error-unmatch', 'bun.lock').ok) {
+  fail('bun-lock', 'bun.lock exists but is not tracked by git', ['git add bun.lock']);
+} else {
+  pass('bun-lock', 'bun.lock is tracked');
+}
+
+if (inRepo) {
+  if (git('ls-files', '--error-unmatch', '.env').ok) fail('env-tracked', '.env is tracked by git', ['git rm --cached .env, then rotate anything that was in it.']);
+  else pass('env-tracked', '.env is not tracked');
+}
+
+// --- placeholders and legal text -------------------------------------------
+const marker = /Replace this/g;
+const placeholderRows = [];
+let placeholderTotal = 0;
+for (const f of textFiles(['src', 'public'])) {
+  const n = (readFileSync(join(ROOT, f), 'utf8').match(marker) ?? []).length;
+  if (n) {
+    placeholderTotal += n;
+    placeholderRows.push(`${f}: ${n}`);
+  }
+}
+if (placeholderTotal) fail('placeholder-copy', `${placeholderTotal} "Replace this" placeholder(s) in ${placeholderRows.length} file(s)`, limit(placeholderRows, 20));
+else pass('placeholder-copy', 'no "Replace this" placeholder left under src/ or public/');
+
+for (const id of LEGAL) {
+  const file = `src/content/pages/${id}.md`;
+  const text = read(file);
+  if (text === null) {
+    warn(`legal-${id}`, `${file} is missing`, ['A missing legal page is treated as a draft: its route is left out of the sitemap.']);
+    continue;
+  }
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+  if (/^draft:\s*true\s*$/m.test(front)) fail(`legal-${id}`, `${file} is still draft: true`, ['The owner supplies the text (decision 13); then set draft: false and a lastUpdated date.']);
+  else if (!/^lastUpdated:\s*\S/m.test(front)) warn(`legal-${id}`, `${file} has no lastUpdated date`);
+  else pass(`legal-${id}`, `${file} is published`);
+}
+
+const settingsRaw = read('src/data/site-settings.json');
+if (settingsRaw !== null) {
+  try {
+    const s = JSON.parse(settingsRaw);
+    if (!s?.contact?.email) warn('contact-email', 'site settings have no contact email', ['Set contact.email in src/data/site-settings.json or in the admin. The contact page then shows the form only.']);
+    else pass('contact-email', 'contact email is set');
+  } catch (e) {
+    fail('site-settings', `src/data/site-settings.json does not parse: ${e.message}`);
+  }
+}
+[%- if use_whatsapp %]
+
+// The site drops a contact it cannot use, and the build log is easy to miss, so it is named here.
+if (!has('src/data/whatsapp.json') || !has('src/lib/whatsapp-link.ts')) {
+  skip('whatsapp', 'src/data/whatsapp.json or src/lib/whatsapp-link.ts is missing');
+} else {
+  try {
+    const { isWhatsAppNumber } = await import(join(ROOT, 'src/lib/whatsapp-link.ts'));
+    const w = JSON.parse(read('src/data/whatsapp.json'));
+    const contacts = w.contacts ?? [];
+    const usable = contacts.filter((c) => c.name?.trim() && isWhatsAppNumber(c.number ?? ''));
+    const ids = usable.map((c) => c.id?.trim());
+    const wanted = w.enabled === true || Boolean(w.pageButton?.label?.trim());
+    const unusable = contacts.filter((c) => !usable.includes(c)).map((c) => `${c.name || c.id || 'unnamed'}: needs a name and a number that starts with + and the country code`);
+    // One contact needs no id: every button opens it.
+    const nameless = usable.length > 1 ? usable.filter((c) => !c.id?.trim()).map((c) => `${c.name}: has no id, so its own page cannot name it`) : [];
+    const repeated = [...new Set(ids.filter((id, i) => id && ids.indexOf(id) !== i))].map((id) => `id "${id}" is used more than once, so a page that names it shows the list`);
+    if (unusable.length || nameless.length || repeated.length) fail('whatsapp', 'WhatsApp contacts that need a fix', [...unusable, ...nameless, ...repeated]);
+    else if (wanted && !usable.length) warn('whatsapp', 'a WhatsApp button is on but has no contact, so nothing is shown', ['Add a contact in src/data/whatsapp.json or in the admin.']);
+    else pass('whatsapp', wanted ? `WhatsApp opens ${usable.length} contact(s)` : 'both WhatsApp buttons are off');
+  } catch (e) {
+    fail('whatsapp', `the WhatsApp settings cannot be read: ${e.message}`);
+  }
+}
+[%- endif %]
+
+// --- deploy readiness ------------------------------------------------------
+if (!A.site_host) fail('site-host', 'site_host is empty, so the production deploy is refused', ['Decision 7. Then: astro-kit update --set site_host=<host>']);
+else pass('site-host', `site_host is ${A.site_host}`);
+
+if (A.cloudflare_secrets_set === true) pass('secrets-flag', 'cloudflare_secrets_set is true, so a missing token fails CI loudly');
+else fail('secrets-flag', 'cloudflare_secrets_set is false, so CI skips deploys and previews', ['Set the secrets (runbook step 8), then: astro-kit update --set cloudflare_secrets_set=true']);
+
+if (!inRepo) skip('origin', 'not a git repository');
+else {
+  const origin = git('remote', 'get-url', 'origin');
+  if (!origin.ok) fail('origin', 'no origin remote', ['Create the GitHub repository and push (runbook step 1).']);
+  else pass('origin', `origin is ${origin.out.replace(/\/\/[^@/]+@/, '//')}`);
+}
+
+// .env.example names must be passed to the build by deploy.yml. The dev-only switch is not a CI input.
+const envExample = read('.env.example');
+const workflow = read('.github/workflows/deploy.yml');
+if (envExample === null) skip('env-names', '.env.example is missing');
+else if (workflow === null || isExcluded('.github/workflows/deploy.yml')) skip('env-names', 'deploy.yml is absent or excluded');
+else {
+  const names = [...envExample.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]).filter((n) => n !== `${ENV_PREFIX}ANALYTICS_DEV`);
+  const missing = names.filter((n) => !workflow.includes(n));
+  if (missing.length) fail('env-names', `${missing.length} name(s) in .env.example are not passed to the build by deploy.yml`, missing);
+  else pass('env-names', `all ${names.length} .env.example names are passed to the build`);
+}
+
+const headers = read('public/_headers');
+if (headers === null) skip('preview-noindex', 'public/_headers is missing or excluded');
+else {
+  const lines = headers.split('\n');
+  const at = lines.findIndex((l) => l.trim() === 'https://:version.:subdomain.workers.dev/*');
+  if (at >= 0 && /X-Robots-Tag:\s*noindex/i.test(lines[at + 1] ?? '')) pass('preview-noindex', 'workers.dev noindex rule is present');
+  else fail('preview-noindex', 'public/_headers lost the workers.dev noindex rule', ['Every preview URL would be a crawlable duplicate of the site.']);
+}
+
+// --- decisions -------------------------------------------------------------
+const decisions = read('docs/decisions.md');
+if (decisions === null) skip('decisions', 'docs/decisions.md is missing');
+else {
+  const rows = decisions.split('\n').filter((l) => l.startsWith('|')).map((l) => l.split('|').slice(1, -1).map((c) => c.trim()));
+  const body = rows.filter((r) => /^\d+$/.test(r[0] ?? ''));
+  const unanswered = body.filter((r) => r[2] === '' || r[2].toLowerCase() === 'open');
+  const partial = body.filter((r) => r[2].toLowerCase() === 'partly answered');
+  if (unanswered.length) warn('decisions', `${unanswered.length} decision row(s) open, ${partial.length} partly answered`, unanswered.map((r) => `${r[0]}: ${r[1].slice(0, 72)}`));
+  else if (partial.length) warn('decisions', `${partial.length} decision row(s) partly answered`, partial.map((r) => `${r[0]}: ${r[1].slice(0, 72)}`));
+  else pass('decisions', `all ${body.length} decision rows are answered`);
+
+  // One row on its own, because a deploy into the wrong account succeeds and a move costs a cutover.
+  // The answer is never printed: it may hold an account id.
+  const account = body.find((r) => /cloudflare account/i.test(r[1]));
+  if (!account) skip('cloudflare-decision', 'docs/decisions.md has no row about the Cloudflare account');
+  else if (/^(answered|prefilled)$/i.test(account[2]) && account[3]) pass('cloudflare-decision', `decision ${account[0]} names the Cloudflare account`);
+  else fail('cloudflare-decision', `the Cloudflare account is not settled (decision ${account[0]} is ${account[2] || 'open'})`, ['The owner names the account before the first deploy; then set the row to answered.']);
+}
+
+// --- silent traps that live in starter files (see TRAPS.md in the kit) -----
+const sourceExt = new Set(['.astro', '.ts', '.tsx', '.js', '.mjs']);
+const srcFiles = textFiles(['src'], sourceExt).filter((f) => !/\.test\.[tj]sx?$/.test(f));
+const grepLines = (files, re) =>
+  files.flatMap((f) =>
+    readFileSync(join(ROOT, f), 'utf8')
+      .split('\n')
+      .map((l, i) => [i + 1, l])
+      .filter(([, l]) => !isComment(l) && re.test(l))
+      .map(([n, l]) => `${f}:${n}: ${l.trim().slice(0, 100)}`),
+  );
+
+const slashRe = /[hH]ref[^=:]{0,3}[=:] *.\/[a-z0-9/_-]*[a-z0-9_-][^a-z0-9/_.#?-]/;
+const unslashed = grepLines(srcFiles, slashRe);
+if (unslashed.length) fail('trailing-slash', `${unslashed.length} internal href(s) without a trailing slash`, limit(unslashed));
+else pass('trailing-slash', 'every internal href ends in a slash');
+
+const ogStrip = grepLines(srcFiles, /slice\(1, *-1\)/);
+if (ogStrip.length) warn('og-path-strip', 'slice(1, -1) in source; safe only while every route key is slashed', limit(ogStrip));
+else pass('og-path-strip', 'no slice(1, -1) path stripping');
+
+const contentConfig = read('src/content.config.ts');
+if (contentConfig === null) skip('image-nullish', 'src/content.config.ts is missing');
+else {
+  const bad = contentConfig.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => !isComment(l) && /image\(\)/.test(l) && !/nullish/.test(l));
+  if (bad.length) fail('image-nullish', 'image() without .nullish() in src/content.config.ts', bad.map(([n, l]) => `line ${n}: ${l.trim()}`));
+  else pass('image-nullish', 'no image() field without .nullish()');
+}
+[%- if use_analytics %]
+
+const layouts = walk('src/layouts').filter((f) => f.endsWith('.astro'));
+const bannerInHead = layouts.filter((f) => {
+  const t = readFileSync(join(ROOT, f), 'utf8');
+  const b = t.indexOf('<ConsentBanner');
+  const h = t.indexOf('</head>');
+  return b >= 0 && h >= 0 && b < h;
+});
+if (bannerInHead.length) fail('banner-in-head', 'ConsentBanner is rendered inside <head>', bannerInHead);
+else pass('banner-in-head', 'the consent banner is rendered after the footer');
+
+const providerHost = /googletagmanager|clarity\.ms|connect\.facebook\.net/;
+const notInline = [];
+for (const f of srcFiles) {
+  // Comments are stripped first: a header comment may name a <script> tag without being one.
+  const t = readFileSync(join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');
+  if (!providerHost.test(t)) continue;
+  for (const tag of t.match(/<script\b[^>]*>/g) ?? []) if (!tag.includes('is:inline')) notInline.push(`${f}: ${tag.slice(0, 90)}`);
+}
+if (notInline.length) fail('provider-script-inline', 'a file that loads a provider has a <script> without is:inline', notInline);
+else pass('provider-script-inline', 'every provider script is is:inline');
+
+const widened = grepLines(srcFiles, /ad_(user_data|personalization|storage)['"]?: *['"]granted/);
+if (widened.length) fail('consent-widened', 'a consent grant includes an ad_* signal', limit(widened));
+else pass('consent-widened', 'consent grants analytics_storage alone');
+
+const envInSrc = new Set(
+  srcFiles.flatMap((f) => [...readFileSync(join(ROOT, f), 'utf8').matchAll(/\b(?:PUBLIC_)?(GA_MEASUREMENT_ID|GTM_CONTAINER_ID|CLARITY_PROJECT_ID|META_PIXEL_ID|ANALYTICS_OFF)\b/g)].map((m) => m[1])),
+);
+if (workflow === null) skip('analytics-env', 'deploy.yml is missing');
+else {
+  const notPassed = [...envInSrc].filter((n) => !workflow.includes(n));
+  if (notPassed.length) fail('analytics-env', 'source reads analytics variables that deploy.yml never passes to the build', notPassed);
+  else pass('analytics-env', 'every analytics variable the source reads reaches the build');
+}
+[%- endif %]
+
+[%- if intake != 'none' %]
+
+// --- intake: spec/ and audit/ ---------------------------------------------
+{
+  const cells = (line) => line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim());
+  const tableRows = (rel, firstCell) => (read(rel) ?? '').split('\n').filter((l) => firstCell.test(l)).map(cells);
+  const sitemap = has('spec/sitemap.md') ? readSpec('spec/sitemap.md') : null;
+  if (!sitemap) fail('sitemap-approved', 'spec/sitemap.md is missing', ['Restore it from git.']);
+  else if (sitemap.data.status !== 'approved') fail('sitemap-approved', `spec/sitemap.md is ${sitemap.data.status ?? 'unset'}, so the structure is not approved`, ['The owner approves which routes exist.']);
+  else pass('sitemap-approved', 'spec/sitemap.md is approved');
+
+  const pages = sitemap ? parseSitemap(sitemap.body).filter((r) => r.kind === 'page') : [];
+  const byStatus = {};
+  for (const r of pages) {
+    const st = has(`spec/content/${specFile(r.route)}`) ? (readSpec(`spec/content/${specFile(r.route)}`).data.status ?? 'unset') : 'missing';
+    (byStatus[st] ??= []).push(r.route);
+  }
+  const notApproved = pages.length - (byStatus.approved?.length ?? 0);
+  const breakdown = Object.entries(byStatus).filter(([k]) => k !== 'approved').map(([k, v]) => `${v.length} ${k}`).join(', ');
+  if (notApproved) fail('pages-approved', `${notApproved} of ${pages.length} page routes are not approved (${breakdown})`, limit(Object.entries(byStatus).filter(([k]) => k !== 'approved').flatMap(([k, v]) => v.map((r) => `${r} (${k})`))));
+  else pass('pages-approved', `all ${pages.length} page routes are approved`);
+
+  const questions = tableRows('spec/questions.md', /^\s*\|\s*[A-Za-z0-9]/).filter((r) => r.length >= 5 && r[0] !== 'id' && !/^-+$/.test(r[0]));
+  const blocking = questions.filter((r) => r[4] === 'open' && r[3] === 'launch');
+  if (blocking.length) fail('questions', `${blocking.length} open question(s) block launch`, limit(blocking.map((r) => `${r[0]}: ${r[1].slice(0, 72)}`)));
+  else pass('questions', `${questions.filter((r) => r[4] === 'answered').length} of ${questions.length} questions answered, none open and blocking launch`);
+
+  const drafts = walk('spec/drafts').filter((f) => f.endsWith('.md') && !f.endsWith('README.md'));
+  if (drafts.length) warn('drafts', `${drafts.length} file(s) still in spec/drafts/`, limit(drafts));
+  const proposed = tableRows('spec/design.md', /^\s*\|/).filter((r) => r.includes('proposed') && r[0] !== 'token');
+  if (proposed.length) warn('design-proposed', `${proposed.length} design row(s) still proposed`, ['The owner approves or rejects each; only approved rows go into src/styles/global.css.']);
+[%- if intake == 'rebuild' %]
+
+  let auditDay = null;
+  if (!has('audit/urls.json')) fail('audit', 'audit/urls.json is missing, so the live site has not been inventoried', ['Run astro-kit audit on the laptop and commit audit/.']);
+  else {
+    try { auditDay = String(JSON.parse(read('audit/urls.json')).capturedAt ?? '').slice(0, 10) || null; } catch { fail('audit', 'audit/urls.json does not parse', ['Re-run astro-kit audit.']); }
+    const age = auditDay ? Math.floor((Date.now() - Date.parse(auditDay)) / 86400000) : null;
+    if (age !== null && age > 30) warn('audit-age', `the audit is ${age} days old`, ['Re-run astro-kit audit before cutover; it merges and keeps human decisions.']);
+    else if (age !== null) pass('audit', `audit/urls.json was captured ${age} day(s) ago`);
+  }
+  const map = has('audit/url-map.md') ? parseUrlMap(read('audit/url-map.md')).rows : [];
+  const pending = map.filter((r) => r.action === 'pending');
+  if (pending.length) fail('url-map-pending', `${pending.length} url-map row(s) are pending`, limit(pending.map((r) => r.legacy)));
+  else pass('url-map-pending', `${map.length} url-map rows, none pending`);
+  const unseen = auditDay ? map.filter((r) => r.seen && r.seen < auditDay) : [];
+  if (unseen.length) warn('url-map-unseen', `${unseen.length} url-map row(s) were not seen in the latest audit`, limit(unseen.map((r) => r.legacy)));
+[%- endif %]
+
+  if ((A.route_mode ?? [[ route_mode | dump ]]) === 'none') warn('route-mode', [[ ('cutover not done: route_mode is none, so the live host still serves the old site' if intake == 'rebuild' else 'not launched: route_mode is none, so nothing reaches the real host and the spec gates only report') | dump ]], ['Set it with astro-kit update --set route_mode=... on the launch branch.']);
+}
+[%- endif %]
+
+// --- what only a login or the network can answer ---------------------------
+if (!ASK_GITHUB) skip('github-secrets', 'do CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID exist: bun scripts/doctor.mjs --github');
+else {
+  // https, ssh and scp forms of github.com. `github.com-<name>` is the usual SSH alias for a second account.
+  const slug = /^(?:https?:\/\/(?:[^@/]*@)?github\.com\/|(?:ssh:\/\/)?(?:[^@/]+@)?(?:ssh\.)?github\.com(?:-[\w.-]+)?(?::\d+\/|[:/]))([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(git('remote', 'get-url', 'origin').out)?.[1];
+  // Secret names, or null when the list could not be read. An unread list is never reported as fine.
+  const secretNames = (endpoint) => {
+    const r = spawnSync('gh', ['api', '--hostname', 'github.com', `repos/${slug}/actions/${endpoint}?per_page=100`, '--jq', '.secrets[].name'], { cwd: ROOT, encoding: 'utf8' });
+    if (r.error || r.status !== 0) return { names: null, why: (r.error?.code === 'ENOENT' ? 'gh is not installed' : (r.stderr ?? '').trim().split('\n')[0]) || 'gh failed' };
+    return { names: r.stdout.split('\n').filter(Boolean) };
+  };
+  if (!slug) fail('github-secrets', 'origin is not a github.com address, so its secrets cannot be read', ['An SSH alias is recognised when it is named github.com-<name>. For another one, look in GitHub: Settings, Secrets and variables, Actions.']);
+  else {
+    const repo = secretNames('secrets');
+    const org = repo.names ? secretNames('organization-secrets') : null;
+    if (!repo.names) fail('github-secrets', `could not list the secrets of ${slug}, so whether a deploy can run is unknown`, [repo.why, 'gh must be signed in as someone who can manage this repository; or look in GitHub: Settings, Secrets and variables, Actions.']);
+    else {
+      const missing = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'].filter((n) => !repo.names.includes(n) && !org.names?.includes(n));
+      const silent = A.cloudflare_secrets_set !== true && missing.includes('CLOUDFLARE_API_TOKEN');
+      if (missing.length) {
+        fail('github-secrets', `${slug} has no ${missing.join(' and no ')}`, [
+          silent ? 'A merge to main now builds green and publishes NOTHING. Set the secrets before merging (runbook step 8).' : 'A merge to main now fails in the deploy job. Set the secrets before merging (runbook step 8).',
+          ...(org.names ? [] : ['Organization secrets could not be read; one set there would not show here.']),
+        ]);
+      } else pass('github-secrets', `CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID exist on ${slug} (existence only, not permission)`);
+    }
+  }
+}
+skip('cloudflare-account', 'is the token bound to the account the owner named: runbook step 13');
+skip('dns-and-headers', 'DNS, redirects and response headers on the real host: runbook step 7');
+skip('dependency-advisories', 'known advisories in bun.lock: bun audit --audit-level=high (reads the npm registry)');
+
+// --- report ----------------------------------------------------------------
+const groups = [
+  ['BLOCKS LAUNCH', 'FAIL'],
+  ['WARN', 'WARN'],
+  ['OK', 'PASS'],
+  ['SKIPPED (needs a login or the network)', 'SKIP'],
+];
+console.log(`astro-kit doctor: ${meta.kit_version ?? 'unknown kit version'}, site ${relative(process.cwd(), ROOT) || '.'}`);
+for (const [title, level] of groups) {
+  const rows = results.filter((r) => r.level === level);
+  if (!rows.length) continue;
+  console.log(`\n${title}`);
+  for (const r of rows) {
+    console.log(`  ${level.padEnd(4)}  ${r.id.padEnd(22)}  ${r.msg}`);
+    for (const d of r.detail) console.log(`        ${d}`);
+  }
+}
+const count = (l) => results.filter((r) => r.level === l).length;
+console.log(`\n${count('FAIL')} block launch, ${count('WARN')} warn, ${count('PASS')} ok, ${count('SKIP')} skipped`);
+process.exit(count('FAIL') ? 1 : 0);

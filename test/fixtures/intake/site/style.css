@@ -1,0 +1,12 @@
+@font-face { font-family: "Fixture Sans"; src: url(/fonts/fixture.woff2) format("woff2"); }
+body { margin: 0; background: #f2f2f3; color: #1d1f20; font: 16px/1.5 "Fixture Sans", sans-serif; }
+h1 { font-size: 56px; line-height: 1.1; margin: 0 0 16px; }
+h2 { font-size: 32px; margin: 0 0 12px; }
+@media (max-width: 600px) { h1 { font-size: 36px; } }
+.container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+section.band { padding: 96px 0; }
+.btn { display: inline-block; background: #f9423a; color: #ffffff; padding: 12px 24px; border-radius: 0; font-weight: 700; text-decoration: none; border: 0; }
+.card { border: 1px solid #c9ccce; border-radius: 8px; padding: 16px; }
+.row { display: flex; gap: 24px; }
+footer { background: #1d1f20; color: #f2f2f3; padding: 32px 0; }
+#cookie-banner { position: fixed; left: 0; right: 0; bottom: 0; background: #000000; color: #ffffff; padding: 16px; }

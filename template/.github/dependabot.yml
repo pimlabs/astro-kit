@@ -1,0 +1,40 @@
+# Keeps two things current, minor and patch releases only:
+#
+# - The commit SHAs that pin every GitHub Action in .github/workflows. A tag can
+#   be moved to other code; a SHA cannot, and the deploy job holds the
+#   Cloudflare token.
+# - The packages in package.json and bun.lock. Advisories in them were found by
+#   hand on two sites in this lineage before this entry existed. Dependabot
+#   reads the text bun.lock (bun 1.1.39 or later), never the binary bun.lockb.
+#   `bun audit` lists the open advisories locally.
+#
+# A major upgrade is decided once in the kit. For an action it then arrives
+# through `astro-kit update`, because deploy.yml is managed. package.json
+# belongs to the site, so a new major of astro or wrangler is raised here by
+# hand, once the kit's CHANGELOG says the kit supports it.
+#
+# A pull request runs no deploy job, so a Dependabot pull request builds
+# nothing until someone pushes it to a preview/ branch or merges it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      packages:
+        patterns: ["*"]

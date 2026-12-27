@@ -1,0 +1,96 @@
+// What Keystatic does not offer itself: section headings in a flat form, a row
+// of links to them, and notes under a field. None of it changes what is stored.
+// The keys of a heading and of the links start with "_", so a check that
+// compares a form with its data can leave them out. The look is in admin.css.
+//
+//   import { counted, pageLink, section, withLinks } from '../../src/kit/admin-fields';
+//
+// The default texts are English. Every helper takes another one, for an admin
+// in the language of its editors.
+import { type BasicFormField, type ComponentSchema, fields, type SlugFormField } from '@keystatic/core';
+import { createElement as h, type ReactElement } from 'react';
+
+type Shown = BasicFormField<null> & { label: string };
+type TextField = SlugFormField<string, string, string, null>;
+
+const shown = (label: string, Input: () => ReactElement): Shown => ({ ...fields.empty(), label, Input });
+
+/** A heading above the fields that follow it, under a schema key that starts with "_". */
+export function section(label: string, description?: string): Shown {
+  return shown(label, () =>
+    h(
+      'div',
+      { className: 'admin-section' },
+      h('h2', { 'data-admin-section': '' }, label),
+      description ? h('p', null, description) : null
+    )
+  );
+}
+
+/** Finds a heading of `section()`, or the label Keystatic prints above a group of fields. */
+function goTo(label: string) {
+  const heading = [
+    ...document.querySelectorAll<HTMLElement>('form [data-admin-section], form [role="group"] > [id$="-label"]'),
+  ].find((element) => element.textContent === label);
+  heading?.scrollIntoView({ block: 'start' });
+  // Moves the keyboard along with the view.
+  heading?.setAttribute('tabindex', '-1');
+  heading?.focus({ preventScroll: true });
+}
+
+/**
+ * Puts a link to every section and every group of fields above a long form. Not
+ * for an entry with `entryLayout: 'content'`: its fields stand in a sidebar.
+ */
+export function withLinks<Schema extends Record<string, ComponentSchema>>(schema: Schema, label = 'Sections of this form') {
+  const labels = Object.entries(schema).flatMap(([key, field]) =>
+    (key.startsWith('_') || field.kind === 'object') && 'label' in field && field.label ? [field.label] : []
+  );
+  const _links = shown(label, () =>
+    h(
+      'nav',
+      { className: 'admin-links', 'aria-label': label },
+      labels.map((name) => h('button', { key: name, type: 'button', onClick: () => goTo(name) }, name))
+    )
+  );
+  return { _links, ...schema };
+}
+
+const withNote = (field: TextField, note: (value: string) => ReactElement | null): TextField => ({
+  ...field,
+  Input: (props) => h('div', null, field.Input(props), note(props.value)),
+});
+
+const countText = (length: number, ideal: number) =>
+  length > ideal
+    ? `${length} characters. Over ${ideal}, so search results may cut off the end.`
+    : `${length} of ${ideal} characters`;
+
+/**
+ * Counts while typing. `ideal` is advice: a longer text is saved, unless the field has a limit of its own.
+ * `after` is what the site puts behind the text, such as ' | Acme' in a page title, and is counted with it.
+ */
+export function counted(
+  field: TextField,
+  ideal: number,
+  after = '',
+  text: (length: number, ideal: number) => string = countText
+): TextField {
+  return withNote(field, (value) => {
+    const length = value.length + after.length;
+    return h('p', { className: length > ideal ? 'admin-note admin-note-over' : 'admin-note' }, text(length, ideal));
+  });
+}
+
+/**
+ * A link to the page on the site under a text field that holds its slug, not
+ * under `fields.slug()`, whose type it refuses. `path` turns the value into a
+ * root-relative address. For a whole entry, use Keystatic's own `previewUrl`.
+ */
+export function pageLink(field: TextField, path: (value: string) => string, text = 'View this page on the site'): TextField {
+  return withNote(field, (value) =>
+    value
+      ? h('p', { className: 'admin-note' }, h('a', { href: path(value), target: '_blank', rel: 'noreferrer' }, text))
+      : null
+  );
+}

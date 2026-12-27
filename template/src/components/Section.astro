@@ -1,0 +1,60 @@
+---
+/**
+ * The one wrapper for a top-level band, so band spacing, ground and the id
+ * contract are edited in one place. A page never writes `py-16` or `bg-surface`
+ * on a <section> itself.
+ *
+ * Paragraphs inside it get `space-y-paragraph` on their parent.
+ *
+ * `id` IS REQUIRED. A band with no id cannot be linked to. For a landmark
+ * name, pass `aria-labelledby` pointing at the band's visible heading; rest
+ * props are forwarded.
+ */
+import type { HTMLAttributes } from 'astro/types';
+import Container, { type ContainerWidth } from './Container.astro';
+
+export type SectionTone = 'default' | 'surface' | 'inverse';
+export type SectionSpace = 'default' | 'tight' | 'flush';
+
+interface Props extends HTMLAttributes<'section'> {
+  /** Lowercase kebab-case English. */
+  id: string;
+  width?: ContainerWidth;
+  tone?: SectionTone;
+  space?: SectionSpace;
+  /** Classes for the inner Container, not the outer band. */
+  containerClass?: string;
+}
+
+const {
+  id,
+  width = 'page',
+  tone = 'default',
+  space = 'default',
+  class: className,
+  containerClass,
+  ...rest
+} = Astro.props;
+
+// The ground is set on every tone, never left to the document background, so
+// a band can sit on any other band and reordering sections stays safe.
+// `on-inverse` (global.css) flips the focus ring, which is otherwise the same
+// colour as the ground it would sit on.
+const TONE: Record<SectionTone, string> = {
+  default: 'bg-background text-foreground',
+  surface: 'bg-surface text-foreground',
+  inverse: 'bg-foreground text-background on-inverse',
+};
+
+const SPACE: Record<SectionSpace, string> = {
+  default: 'py-16 md:py-24',
+  tight: 'py-8 md:py-12',
+  flush: '',
+};
+---
+
+<section id={id} class:list={[TONE[tone], SPACE[space], className]} {...rest}>
+  <Container width={width} class={containerClass}>
+    <slot />
+  </Container>
+</section>

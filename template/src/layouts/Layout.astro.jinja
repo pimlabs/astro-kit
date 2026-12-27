@@ -1,0 +1,88 @@
+---
+/**
+ * The page shell. Props in (an SEO override[% if use_whatsapp %] and a WhatsApp contact[% endif %], nothing else), markup out: no
+ * data fetching and no page copy. The chrome components read what they need
+ * themselves.
+ *
+ * HEAD ORDER: charset, viewport, icons and manifest, theme-color, generator,
+ * <Seo />[% if use_analytics %], <Analytics />[% endif %].
+ * BODY ORDER: the skip link (the first focusable element), Header, main,
+ * Footer[% if use_whatsapp %], WhatsAppButton[% endif %][% if use_analytics %], ConsentBanner[% endif %].
+[%- if use_analytics %]
+ *
+ * THE BANNER RENDERS AFTER THE FOOTER AND NEVER IN <head>. It is a div and
+ * buttons, which are not valid <head> children: the parser closes the head
+ * implicitly and re-inserts them at the top of <body>, ahead of the skip link,
+ * and the page still looks right.
+[%- endif %]
+ */
+import '../styles/global.css';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import Seo from '../components/Seo.astro';
+[%- if use_whatsapp %]
+import WhatsAppButton from '../components/WhatsAppButton.astro';
+[%- endif %]
+[%- if use_analytics %]
+import ConsentBanner from '../components/ConsentBanner.astro';
+import Analytics from '../kit/Analytics.astro';
+[%- endif %]
+import type { SeoInput } from '../lib/seo';
+import { LANG, UI } from '../lib/ui';
+
+// Every SEO prop is optional and every one is an override: <Seo> resolves the
+// current route against ROUTE_SEO, so <Layout> alone emits the right meta.
+[%- if use_whatsapp %]
+// `whatsappContact` is the one other prop: the id of the WhatsApp contact this page
+// belongs to, so a branch's page opens that branch's chat.
+export type Props = SeoInput & { whatsappContact?: string };
+
+const { whatsappContact, ...seoProps } = Astro.props as Props;
+[%- else %]
+export type Props = SeoInput;
+
+const seoProps = Astro.props as SeoInput;
+[%- endif %]
+---
+
+<!doctype html>
+<html lang={LANG}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    {/* /favicon.ico must exist at that exact path whatever the markup says:
+        browsers request it by convention, so a stale one keeps being served. */}
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    {/* Search results want a larger icon than the .ico holds. */}
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    {/* The one hex literal outside global.css. It equals --color-background;
+        change the two together. */}
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="generator" content={Astro.generator} />
+    <Seo {...seoProps} />
+[%- if use_analytics %]
+    <Analytics />
+[%- endif %]
+  </head>
+  <body class="flex min-h-screen flex-col bg-background text-foreground antialiased">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-accent focus:px-4 focus:py-2 focus:text-accent-foreground"
+    >
+      {UI.skipLink}
+    </a>
+    <Header />
+    <main id="main" class="flex-1">
+      <slot />
+    </main>
+    <Footer />
+[%- if use_whatsapp %]
+    <WhatsAppButton contact={whatsappContact} />
+[%- endif %]
+[%- if use_analytics %]
+    <ConsentBanner />
+[%- endif %]
+  </body>
+</html>

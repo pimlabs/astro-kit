@@ -1,0 +1,83 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+
+  // [[ site_name ]]. Managed by astro-kit: the name, the route and the
+  // compatibility date are answers in .astro-kit.yml, not hand edits.
+  //
+  // Assets-only Worker: there is no `main`, because the site has no server
+  // code. Astro builds with `output: 'static'` and Cloudflare serves dist/
+  // straight from its network. Adding a `main` is what would turn this into a
+  // real Worker; until then every request is answered by the asset router.
+  "name": "[[ worker_name ]]",
+  "compatibility_date": "[[ compatibility_date ]]",
+
+  "assets": {
+    "directory": "./dist",
+
+    // Astro's default build format is `directory`, so every route lands as
+    // dist/<route>/index.html. `auto-trailing-slash` serves those WITH a
+    // trailing slash and redirects the unslashed form (307, not configurable),
+    // which is the shape the sitemap and every internal link use. Changing
+    // this silently changes the canonical URL of every page, so it is set
+    // explicitly rather than left to a default that happens to match.
+    "html_handling": "auto-trailing-slash",
+
+    // Serve dist/404.html with a real 404 status for anything unmatched.
+    // The default is "none", which returns a bare Cloudflare error page and
+    // loses the styled 404. NOT "single-page-application": that answers 200
+    // for every unknown path, which tells crawlers every typo is a real page.
+    "not_found_handling": "404-page"
+  },
+[%- if route_mode == 'custom_domain' %]
+
+  // THE PRODUCTION HOSTNAME LIVES HERE, NOT IN A DASHBOARD CLICK. A domain
+  // attached by clicking is recorded nowhere, cannot be reviewed in a pull
+  // request, and has to be redone by hand if the Worker is ever recreated.
+  //
+  // `custom_domain: true` makes Cloudflare create the DNS record and issue the
+  // certificate on deploy. If the hostname already has a DNS record, a deploy
+  // from CI may REPLACE it without asking (or fail with code 100117). Check and
+  // save the record first (runbook step 5), and answer route_mode zone_route
+  // until it can be retired.
+  //
+  // Only the canonical host goes here. An apex-to-www redirect is a Cloudflare
+  // Redirect Rule at the edge; a second redirect at the origin, under a
+  // redirecting edge, is how loops get built.
+  "routes": [
+    { "pattern": "[[ site_host ]]", "custom_domain": true }
+  ],
+[%- elif route_mode == 'zone_route' %]
+
+  // THE PRODUCTION HOSTNAME LIVES HERE, NOT IN A DASHBOARD CLICK.
+  //
+  // A ROUTE, NOT A CUSTOM DOMAIN. A route intercepts requests before they
+  // reach the origin, so the existing DNS record can keep pointing at the old
+  // host and the cutover has no gap. Rollback is deleting the route.
+  //
+  // The flip side: while that record still points at the old origin,
+  // removing this route silently serves the old copy instead of erroring.
+  // Keep the old origin in sync until it is retired, then answer
+  // route_mode custom_domain.
+  "routes": [
+    { "pattern": "[[ site_host ]]/*", "zone_name": "[[ zone_name ]]" }
+  ],
+[%- else %]
+
+  // NO PRODUCTION HOSTNAME YET (route_mode none). `routes` is left out rather
+  // than written with a placeholder hostname. Once the host is decided, run
+  // `astro-kit update --set site_host=<host> --set route_mode=custom_domain`.
+[%- endif %]
+
+  // Preview URLs need workers_dev on. That also exposes production at
+  // <name>.<subdomain>.workers.dev, a duplicate of the canonical host, so
+  // public/_headers puts X-Robots-Tag: noindex on every workers.dev response.
+  // Unlike Cloudflare Pages, Workers does NOT add that header for you.
+  // Version URLs are unlisted, not private: anyone holding one can open it.
+  // Put Cloudflare Access in front if a preview must stay confidential.
+  "workers_dev": true,
+  "preview_urls": true,
+
+  "observability": {
+    "enabled": true
+  }
+}

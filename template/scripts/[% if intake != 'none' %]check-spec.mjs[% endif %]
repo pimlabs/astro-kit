@@ -1,0 +1,358 @@
+#!/usr/bin/env bun
+// The spec gate. Managed by astro-kit; change it through the kit, never to make
+// a finding go away.
+//
+//   bun scripts/check-spec.mjs                    spec/ only, before the build
+//   bun scripts/check-spec.mjs --dist             also dist/, after the build
+//   bun scripts/check-spec.mjs --dist --production
+//
+// STRUCTURE findings always fail. APPROVAL findings are reported, and fail with
+// --production. REPORT findings are only reported. Exit 0 or 1.
+import { appendFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { basename, dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { draftRoutes } from '../src/lib/build-config.mjs';
+import { TEXT, readHistory } from './spec-history.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const STATUSES = ['draft', 'review', 'approved'];
+const KINDS = ['page', 'collection', 'legal', 'system', 'lab'];
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MIN_LINE = 20;
+// A `source:` or `role:` style comment quotes where copy came from; it is a note, not text that could leak.
+const MARKER = /^(?:source:|role:|[a-z][a-z-]*:\s)/i;
+
+// Astro's smartypants rewrites quotes, dashes and ellipses in Markdown, so both
+// sides are folded the same way before any comparison.
+const chars = (...cps) => String.fromCharCode(...cps);
+const SINGLE_QUOTES = new RegExp(`[${chars(0x2018, 0x2019, 0x201a, 0x201b, 0x2032)}]`, 'g');
+const DOUBLE_QUOTES = new RegExp(`[${chars(0x201c, 0x201d, 0x201e, 0x201f, 0x2033)}]`, 'g');
+const ELLIPSIS = new RegExp(chars(0x2026), 'g');
+const DASHES = new RegExp(`[${chars(0x2010)}-${chars(0x2015, 0x2212)}]`, 'g');
+export const fold = (s) =>
+  s.replace(SINGLE_QUOTES, "'").replace(DOUBLE_QUOTES, '"').replace(ELLIPSIS, '...').replace(DASHES, '-').replace(/\s+/g, ' ').trim();
+// Tag boundaries insert spaces HTML text has and Markdown does not, so containment ignores whitespace.
+const sq = (s) => s.replace(/\s+/g, '');
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: chars(0x2026), mdash: chars(0x2014), ndash: chars(0x2013), lsquo: chars(0x2018), rsquo: chars(0x2019), ldquo: chars(0x201c), rdquo: chars(0x201d) };
+const decode = (s) =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+    if (e[0] !== '#') return ENTITIES[e.toLowerCase()] ?? m;
+    const cp = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+  });
+export const htmlText = (html) =>
+  fold(decode(html.replace(/<(script|style|template|noscript)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<img\b[^>]*?\balt="([^"]*)"[^>]*>/gi, ' $1 ').replace(/<[^>]+>/g, ' ')));
+
+/**
+ * True when `built` is the beginning of a description too long for the head, ended with
+ * an ellipsis as metaDescription() in src/lib/seo.ts does. Both sides are folded.
+ */
+const isCut = (built, full) =>
+  full.length > 160 && built.length >= 80 && built.endsWith('...') && full.startsWith(built.slice(0, -3));
+
+const plain = (l) =>
+  fold(l.replace(/^\s*>\s?/, '').replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').replace(/^#{1,6}\s+/, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(\*\*|__|\*|`)/g, ''));
+
+/** Splits a spec body into rendered copy, comment lines and `## unplaced` lines. */
+export function mdParts(body) {
+  const comments = [], copy = [], unplaced = [];
+  const text = body.replace(/<!--([\s\S]*?)-->/g, (_, c) => (comments.push(...c.split('\n')), '\n'));
+  let inUnplaced = false;
+  for (const raw of text.split('\n')) {
+    const h = /^##\s+(.*?)\s*$/.exec(raw);
+    if (h) { inUnplaced = h[1].toLowerCase() === 'unplaced'; continue; }
+    for (const cell of raw.trim().startsWith('|') ? raw.split('|') : [raw]) {
+      const line = plain(cell);
+      if (line && !/^[-:| *_]+$/.test(line)) (inUnplaced ? unplaced : copy).push(line);
+    }
+  }
+  return { copy, comments: comments.map(fold).filter(Boolean), unplaced };
+}
+
+const FRONT = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+export function readSpec(rel) {
+  const text = readFileSync(join(ROOT, rel), 'utf8');
+  const m = FRONT.exec(text);
+  let data = {}, err = m ? null : 'has no front matter';
+  if (m) {
+    try { data = Bun.YAML.parse(m[1]) ?? {}; } catch (e) { err = `front matter does not parse (${String(e.message).split('\n')[0]})`; }
+  }
+  return { rel, data, err, body: m ? text.slice(m[0].length) : text };
+}
+
+const routeRe = (route) =>
+  new RegExp('^' + route.split(/(\[\.\.\.[^\]]+\]|[\[][^\]]+\])/).map((p, i) => (i % 2 ? (p.startsWith('[...') ? '.+' : '[^/]+') : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('') + '$');
+
+/** Rows of spec/sitemap.md: a table line whose first cell is a backticked path starting with /. */
+export function parseSitemap(text) {
+  const rows = [];
+  for (const line of text.split('\n')) {
+    const m = /^\s*\|\s*`(\/[^`]*)`\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|/.exec(line);
+    if (!m) continue;
+    const route = m[1].endsWith('/') ? m[1] : `${m[1]}/`;
+    rows.push({ route, kind: m[2], purpose: m[3], re: routeRe(route) });
+  }
+  return rows;
+}
+export const specFile = (route) => (route === '/' ? 'index.md' : `${route.slice(1, -1)}.md`);
+
+function walk(dir, keep = () => true, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const name of readdirSync(dir).sort()) {
+    const abs = join(dir, name);
+    if (statSync(abs).isDirectory()) walk(abs, keep, out);
+    else if (keep(abs)) out.push(abs);
+  }
+  return out;
+}
+const many = (items, n = 6) => (items.length > n ? `${items.slice(0, n).join(', ')} and ${items.length - n} more` : items.join(', '));
+const dateOf = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? '').trim());
+
+/**
+ * Tells an editor's change from copy nobody approved: true when a field of a file the
+ * admin saves holds `now`, whole or cut to fit the head, and in one earlier commit that field held `was` while the
+ * spec was approved with the SEO string it has today. False without admin or history.
+ */
+function adminEdits() {
+  if (!existsSync(join(ROOT, 'keystatic.config.ts'))) return () => false;
+  const parse = (rel, text) => {
+    try { return rel.endsWith('.json') ? JSON.parse(text) : Bun.YAML.parse(/\.ya?ml$/.test(rel) ? text : (FRONT.exec(text)?.[1] ?? '')); } catch { return null; }
+  };
+  const fields = (v, key = '', out = new Map()) => { // key path -> folded string
+    if (typeof v === 'string') out.set(key, fold(v));
+    else if (v && typeof v === 'object') for (const [k, child] of Object.entries(v)) fields(child, `${key}/${k}`, out);
+    return out;
+  };
+  const files = ['src/data', 'src/content'].flatMap((d) => walk(join(ROOT, d), (f) => TEXT.test(f))).map((abs) => ({ rel: relative(ROOT, abs).split(sep).join('/'), now: fields(parse(abs, readFileSync(abs, 'utf8'))) }));
+  let past, parsed = new Map(), pairs = {};
+  const read = (rel, text = '') => { // a version shared by many pages is parsed once
+    const data = parsed.has(text) ? null : parse(rel, text);
+    return parsed.get(text) ?? parsed.set(text, { data, held: fields(data) }).get(text);
+  };
+  const commits = (rel, spec) => (pairs[`${rel}\n${spec}`] ??= (past ??= readHistory(ROOT))(rel, spec).map(([a, b]) => ({ held: read(rel, a).held, spec: read(spec, b).data })));
+  return (spec, field, now, was) => files.some((f) => [...f.now].some(([key, value]) => (value === now || (field === 'description' && isCut(now, value))) && commits(f.rel, spec.rel).some((c) =>
+    c.held.get(key) === was && c.spec?.status === 'approved' && fold(String(c.spec.seo?.[field] ?? '')) === fold(String(spec.data.seo[field])))));
+}
+
+function sourceIssues(list) {
+  return (Array.isArray(list) ? list : []).flatMap((raw) => {
+    const s = String(raw).trim();
+    if (/^owner:/i.test(s)) return /\d{4}-\d{2}-\d{2}/.test(s) ? [] : [`"${s}" carries no date`];
+    const path = s.split('#')[0];
+    return path && existsSync(join(ROOT, path)) ? [] : [`${s} does not exist`];
+  });
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const bad = args.filter((a) => a !== '--dist' && a !== '--production');
+  if (bad.length) { console.error(`check-spec: unknown option ${bad[0]}. Usage: check-spec.mjs [--dist] [--production]`); process.exit(1); }
+  const withDist = args.includes('--dist'), production = args.includes('--production');
+  const findings = [];
+  const add = (cls, check, msg, fix = '') => findings.push({ cls, check, msg, fix });
+
+  // --- structure -----------------------------------------------------------
+  const sitemapRel = 'spec/sitemap.md';
+  let sitemap = null, rows = [];
+  if (!existsSync(join(ROOT, sitemapRel))) add('STRUCTURE', 'sitemap-parse', `${sitemapRel} is missing.`, 'Restore it from git or a scratch `astro-kit new`.');
+  else {
+    sitemap = readSpec(sitemapRel);
+    rows = parseSitemap(sitemap.body);
+    const seen = new Set();
+    if (!rows.length) add('STRUCTURE', 'sitemap-parse', `${sitemapRel} has no route rows.`, 'A row is a table line whose first cell is a backticked path starting with /.');
+    for (const r of rows) {
+      if (seen.has(r.route)) add('STRUCTURE', 'sitemap-parse', `${r.route} is listed twice.`, 'Keep one row per route.');
+      seen.add(r.route);
+      if (!KINDS.includes(r.kind)) add('STRUCTURE', 'sitemap-parse', `${r.route} has kind "${r.kind}".`, `Use one of ${KINDS.join(', ')}.`);
+      if (/\[/.test(r.route) && r.kind !== 'collection') add('STRUCTURE', 'sitemap-parse', `${r.route} has a dynamic segment but is not a collection.`, 'Only collection rows may contain [slug] or [...path].');
+    }
+  }
+
+  const contentDir = join(ROOT, 'spec/content');
+  const specs = new Map(); // path under spec/content -> readSpec result
+  for (const abs of walk(contentDir, (f) => f.endsWith('.md'))) specs.set(relative(contentDir, abs).split(sep).join('/'), readSpec(relative(ROOT, abs)));
+  const pages = rows.filter((r) => r.kind === 'page');
+  const expected = new Set(pages.map((r) => specFile(r.route)));
+  const missing = pages.filter((r) => !specs.has(specFile(r.route))).map((r) => `${r.route} (spec/content/${specFile(r.route)})`);
+  if (missing.length) add('STRUCTURE', 'spec-files', `Page routes with no spec file: ${many(missing)}.`, 'Copy spec/content/_TEMPLATE.md to each path, or change the row kind.');
+  const extra = [...specs.keys()].filter((k) => !basename(k).startsWith('_') && !expected.has(k));
+  if (extra.length) add('STRUCTURE', 'spec-files', `Spec files with no page row in sitemap.md: ${many(extra)}.`, 'Add the route to sitemap.md, or delete the file.');
+
+  const fmCheck = (s, needSeo) => {
+    const d = s.data;
+    if (s.err) return add('STRUCTURE', 'front-matter', `${s.rel} ${s.err}.`, 'Start the file with a --- block holding status.');
+    if (!STATUSES.includes(d.status)) return add('STRUCTURE', 'front-matter', `${s.rel} has status "${d.status ?? ''}".`, `Use one of ${STATUSES.join(', ')}.`);
+    const problems = sourceIssues(d.source);
+    if (d.status === 'approved') {
+      if (!String(d.approvedBy ?? '').trim()) problems.push('approvedBy is empty');
+      if (!DATE.test(dateOf(d.approvedOn))) problems.push('approvedOn is not YYYY-MM-DD');
+      if (!Array.isArray(d.source) || !d.source.length) problems.push('source is empty');
+      if (needSeo && !String(d.seo?.title ?? '').trim()) problems.push('seo.title is empty');
+      if (needSeo && !String(d.seo?.description ?? '').trim()) problems.push('seo.description is empty');
+    }
+    if (problems.length) add('STRUCTURE', 'front-matter', `${s.rel} is ${d.status} but ${many(problems)}.`, 'An approved file needs a named person, a date, real sources and its SEO strings.');
+  };
+  if (sitemap) fmCheck(sitemap, false);
+  for (const [k, s] of specs) fmCheck(s, !basename(k).startsWith('_'));
+
+  const drafts = walk(join(ROOT, 'spec/drafts'), (f) => f.endsWith('.md') && basename(f) !== 'README.md').map((f) => readSpec(relative(ROOT, f)));
+  for (const d of drafts) {
+    if (d.err) add('STRUCTURE', 'drafts', `${d.rel} ${d.err}.`, 'A draft starts with status, target, draftedBy and draftedOn.');
+    else if (!['draft', 'review'].includes(d.data.status)) add('STRUCTURE', 'drafts', `${d.rel} has status "${d.data.status ?? ''}".`, 'Drafts are draft or review. Approval means moving the section into its target.');
+    else if (!d.data.target || !existsSync(join(ROOT, String(d.data.target).split('#')[0]))) add('STRUCTURE', 'drafts', `${d.rel} targets "${d.data.target ?? ''}", which does not exist.`, 'Point target at a file under spec/content/.');
+  }
+
+  // Every copy line and SEO string of a review or approved file must occur in the spec/sources lines it cites. A REPORT
+  // first: two SEO strings cited from the wrong lines passed a pilot unnoticed.
+  const CITE = /spec\/sources\/[^\s#,)\]"']+(?:#L(\d+)(?:-L?(\d+))?)?/g;
+  for (const [k, s] of specs) {
+    if (!['review', 'approved'].includes(s.data.status)) continue;
+    const refs = [...`${JSON.stringify(s.data.source ?? [])}\n${mdParts(s.body).comments.join('\n')}`.matchAll(CITE)];
+    let cited = '';
+    for (const m of refs) {
+      const file = join(ROOT, m[0].split('#')[0]);
+      if (!existsSync(file)) continue;
+      const all = readFileSync(file, 'utf8').split('\n');
+      const from = m[1] ? Number(m[1]) : 1, to = m[2] ? Number(m[2]) : m[1] ? from : all.length;
+      cited += all.slice(from - 1, to).map(plain).join(' ');
+    }
+    if (!refs.length) continue;
+    const there = (t) => sq(cited).includes(sq(fold(t)));
+    const off = mdParts(s.body).copy.filter((l) => l.length >= MIN_LINE && !there(l));
+    // A title may add the site name after a separator: the part before it is what the source must hold.
+    const seoOff = ['title', 'description'].filter((f) => {
+      const v = String(s.data.seo?.[f] ?? '').trim();
+      return v && !there(v) && !(f === 'title' && there(v.split(/\s+[|\u2013\u2014-]\s+/)[0]));
+    }).map((f) => `seo.${f}`);
+    if (off.length || seoOff.length) add('REPORT', 'sourced', `spec/content/${k}: ${[off.length ? `${off.length} copy line(s) not in the cited spec/sources lines, first "${off[0].slice(0, 40)}"` : '', seoOff.length ? `${seoOff.join(', ')} not in them` : ''].filter(Boolean).join('; ')}.`, 'Check the line numbers in source:, or quote the source verbatim.');
+  }
+
+  // --- dist ----------------------------------------------------------------
+  if (withDist) {
+    const dist = join(ROOT, 'dist');
+    if (!existsSync(dist)) add('STRUCTURE', 'dist', 'dist/ does not exist.', 'Run `bun run build` first.');
+    else distChecks(dist);
+  }
+
+  function distChecks(dist) {
+    const built = new Map(); // route -> { text, html }
+    for (const abs of walk(dist, (f) => f.endsWith('.html'))) {
+      const rel = relative(dist, abs).split(sep).join('/');
+      if (rel.startsWith('keystatic/')) continue;
+      const route = rel === '404.html' ? '/404/' : rel === 'index.html' ? '/' : rel.endsWith('/index.html') ? `/${rel.slice(0, -10)}` : null;
+      if (!route) continue;
+      const html = readFileSync(abs, 'utf8');
+      built.set(route, { html, text: htmlText(html) });
+    }
+    const rowOf = (route) => rows.find((r) => r.re.test(route));
+    const statusOfRow = (r) => specs.get(specFile(r.route))?.data.status;
+
+    const unlisted = [...built.keys()].filter((r) => !rowOf(r));
+    if (unlisted.length) add('STRUCTURE', 'route-listed', `Built routes missing from sitemap.md: ${many(unlisted)}.`, 'Add a row for each, or stop building the page.');
+
+    const notApproved = [], legalDraft = draftRoutes(ROOT), lab = [];
+    for (const route of built.keys()) {
+      const r = rowOf(route);
+      if (!r) continue;
+      if (r.kind === 'page' && statusOfRow(r) !== 'approved') notApproved.push(`${route} (${statusOfRow(r) ?? 'no spec'})`);
+      if (r.kind === 'legal' && legalDraft.includes(route)) notApproved.push(`${route} (draft legal text)`);
+      if (r.kind === 'lab') lab.push(route);
+    }
+    if (notApproved.length) add('APPROVAL', 'approved', `Built routes whose copy is not approved: ${many(notApproved)}.`, 'Get the owner to approve the spec file, or stop building the route.');
+    if (lab.length) add('APPROVAL', 'approved', `Lab routes are built: ${many(lab)}.`, 'A design prototype never ships to production. Remove it or exclude it from the build.');
+    if (sitemap && sitemap.data.status !== 'approved') add('APPROVAL', 'approved', `${sitemapRel} is ${sitemap.data.status ?? 'unset'}, so the structure is not approved.`, 'The owner approves which routes exist.');
+    const chrome = specs.get('_chrome.md');
+    if (chrome && chrome.data.status !== 'approved') add('APPROVAL', 'approved', `spec/content/_chrome.md is ${chrome.data.status ?? 'unset'}, so the shared header and footer wording is not approved.`, 'The owner approves it like any other page.');
+
+    const holders = [...built].filter(([, p]) => p.text.includes('Replace this')).map(([r]) => r);
+    if (holders.length) add('APPROVAL', 'placeholder', `"Replace this" placeholder text is built on ${many(holders)}.`, 'Replace it with approved copy or remove the element.');
+
+    const raw = [...built].filter(([, p]) => /<!--(?!\$|\/\$|astro:|\s*-->)/.test(p.html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ''))).map(([r]) => r);
+    if (raw.length) add('APPROVAL', 'comment-leak', `Raw HTML comments are built on ${many(raw)}.`, 'A comment from a spec file reached a page. Remove it from the rendered output.');
+    const hidden = new Map(); // folded line -> where it came from
+    for (const [k, s] of specs) {
+      const parts = mdParts(s.body);
+      for (const l of parts.comments) if (l.length >= MIN_LINE && !MARKER.test(l)) hidden.set(l, `spec/content/${k}`);
+      for (const l of parts.unplaced) if (l.length >= MIN_LINE) hidden.set(l, `spec/content/${k}`);
+    }
+    // The site name in a comment is also in the header and footer, which come from site-settings.json, not from a spec file.
+    const siteStrings = new Set();
+    try {
+      const collect = (v) => (typeof v === 'string' ? siteStrings.add(sq(fold(v))) : v && typeof v === 'object' && Object.values(v).forEach(collect));
+      collect(JSON.parse(readFileSync(join(ROOT, 'src/data/site-settings.json'), 'utf8')));
+    } catch { /* no settings file, nothing to exempt */ }
+    const approvedCopy = new Set();
+    for (const [, s] of specs) if (s.data.status === 'approved') for (const l of mdParts(s.body).copy) approvedCopy.add(sq(l));
+    const draftLines = new Map();
+    for (const d of drafts) for (const l of Object.values(mdParts(d.body)).flat()) draftLines.set(l, d.rel);
+    for (const [k, s] of specs) if (s.data.status !== 'approved') for (const l of mdParts(s.body).copy) draftLines.set(l, `spec/content/${k}`);
+    const leaks = (lines, check, what, exempt = new Set()) => {
+      const hits = [];
+      for (const [line, from] of lines) {
+        if (line.length < MIN_LINE || approvedCopy.has(sq(line)) || exempt.has(sq(line))) continue;
+        const where = [...built].filter(([, p]) => sq(p.text).includes(sq(line))).map(([r]) => r);
+        if (where.length) hits.push(`"${line.slice(0, 50)}" from ${from} on ${many(where, 3)}`);
+      }
+      if (hits.length) add('APPROVAL', check, `${what}: ${many(hits, 4)}.`, 'The page renders text that is not approved. Remove it from the page.');
+    };
+    leaks(hidden, 'comment-leak', 'Comment or unplaced text is built', siteStrings);
+    leaks(draftLines, 'draft-leak', 'Text from a draft or unapproved spec file is built');
+
+    const wrong = [], edited = [], isEdit = adminEdits();
+    // A title is often `<page> | <site name>`, two admin values, so its halves are also judged one by one.
+    // The site name can hold a separator too, so every place to split is tried.
+    const halves = (t) => [...t.matchAll(/ [|-] /g)].map((m) => [t.slice(0, m.index), t.slice(m.index + 3)]);
+    const changedInAdmin = (spec, field, now, approved) => {
+      return isEdit(spec, field, now, approved) || (field === 'title' && halves(now).some((a) => halves(approved).some((b) =>
+        a.every((half, i) => half === b[i] || isEdit(spec, field, half, b[i])))));
+    };
+    for (const [route, p] of built) {
+      const r = rowOf(route);
+      const s = r?.kind === 'page' ? specs.get(specFile(r.route)) : null;
+      if (s?.data.status !== 'approved') continue;
+      const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(p.html)?.[1] ?? '';
+      const meta = (p.html.match(/<meta\b(?:=\s*"[^"]*"|=\s*'[^']*'|[^>])*>/gi) ?? []).find((t) => /\bname\s*=\s*["']description["']/i.test(t)) ?? '';
+      const desc = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(meta);
+      for (const [field, value] of Object.entries({ title, description: desc?.[1] ?? desc?.[2] ?? '' })) {
+        const now = fold(decode(value)), approved = fold(String(s.data.seo?.[field] ?? ''));
+        if (now !== approved && !(field === 'description' && isCut(now, approved))) (changedInAdmin(s, field, now, approved) ? edited : wrong).push(`${route} ${field}`);
+      }
+    }
+    if (wrong.length) add('APPROVAL', 'seo', `Built SEO strings differ from the approved spec: ${many(wrong)}.`, 'seo.title and seo.description in the spec are what ships. Copy them to where the page reads them: src/lib/seo.ts or the file the admin saves.');
+    if (edited.length) add('REPORT', 'seo-edited', `SEO strings changed in the admin since the spec was approved: ${many(edited)}.`, 'An editor may do this, so nothing is blocked. Check that the new text is meant.');
+
+    const unbuilt = pages.filter((r) => statusOfRow(r) === 'approved' && !built.has(r.route)).map((r) => r.route);
+    if (unbuilt.length) add('REPORT', 'coverage', `Approved routes with no built page: ${many(unbuilt)}.`, 'Build them, or set the spec back to draft.');
+    const drift = [];
+    for (const [route, p] of built) {
+      const r = rowOf(route);
+      const s = r?.kind === 'page' ? specs.get(specFile(r.route)) : null;
+      if (s?.data.status !== 'approved') continue;
+      const lines = mdParts(s.body).copy, page = sq(p.text);
+      const off = lines.filter((l) => !page.includes(sq(l)));
+      if (off.length) drift.push(`${route}: ${off.length} of ${lines.length} lines, first "${off[0].slice(0, 40)}"`);
+    }
+    if (drift.length) add('REPORT', 'verbatim', `Approved copy not found verbatim in its page: ${many(drift, 3)}.`, 'Before launch this means the copy was paraphrased. After launch, editors changing it in Keystatic is expected.');
+  }
+
+  // --- report --------------------------------------------------------------
+  const fails = findings.filter((f) => f.cls === 'STRUCTURE' || (production && f.cls === 'APPROVAL'));
+  const notes = findings.filter((f) => !fails.includes(f));
+  const line = (f) => `[${f.check}] ${f.msg}${f.fix ? ` ${f.fix}` : ''}${f.cls === 'APPROVAL' && !production ? ' (fails with --production)' : ''}`;
+  const mode = ['spec', ...(withDist ? ['dist'] : []), ...(production ? ['production'] : [])].join(' + ');
+  const out = [];
+  if (fails.length) out.push('FAIL', ...fails.map((f) => `  ${line(f)}`));
+  if (notes.length) out.push('REPORT', ...notes.map((f) => `  ${line(f)}`));
+  out.push(`check-spec (${mode}): ${fails.length} failing, ${notes.length} reported.`);
+  console.log(out.join('\n'));
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const md = [`### check-spec (${mode})`, '', ...(fails.length ? ['**FAIL**', ...fails.map((f) => `- ${line(f)}`), ''] : []), ...(notes.length ? ['**REPORT**', ...notes.map((f) => `- ${line(f)}`), ''] : []), ''];
+    try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n')); } catch {}
+  }
+  process.exit(fails.length ? 1 : 0);
+}
+
+if (import.meta.main) main();

@@ -1,0 +1,104 @@
+// Makes a photo small enough to save from the Keystatic admin. Runs in the
+// editor's browser, on canvas, before anything is uploaded. src/kit/photo-field.ts
+// is the field that calls it.
+//
+// It has to happen here and not after the save. One save of about 29 MB of
+// camera originals through Keystatic Cloud answered 504 on a site in this
+// lineage although the commit had landed, and the editor saved again and got a
+// duplicate entry. A script or a CI job that compresses the committed file
+// comes too late for that.
+
+export type Photo = { data: Uint8Array; extension: string; filename: string };
+export type PhotoLimits = { maxBytes: number; maxEdge: number };
+
+/** A photo up to `maxBytes` is saved untouched; a heavier one is re-encoded, its long edge at most `maxEdge` px. */
+export const PHOTO_LIMITS: PhotoLimits = { maxBytes: 1_000_000, maxEdge: 2400 };
+
+/** Formats every browser shows and Astro's image pipeline reads. Anything else (heic, tiff, bmp) is converted. */
+const WEB_FORMATS = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif']);
+/** Redrawing these on canvas would lose the animation or the vector. */
+const NEVER_REDRAWN = new Set(['gif', 'svg']);
+const MAY_BE_TRANSPARENT = new Set(['png', 'webp', 'avif']);
+
+export const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+/** The same bytes under a lowercase or new extension: `IMG_1.JPG` never matches a `*.jpg` glob. */
+export function withExtension(photo: Photo, extension: string, data = photo.data): Photo {
+  const lower = extension.toLowerCase();
+  return { data, extension: lower, filename: photo.filename.replace(/\.[^.]+$/, '') + `.${lower}` };
+}
+
+/**
+ * For `transformFilename` of a photo button inside a text. Keystatic keeps the name
+ * of the file and overwrites without a question: a `cover.jpg` in the text would
+ * replace the featured photo, which is saved in the same folder, and a second
+ * `image.png` the first. So every upload gets a name of its own, safe in an address.
+ */
+export function photoName(filename: string): string {
+  const [, name = filename, extension = ''] = /^(.*)(\.[^.]+)$/.exec(filename) ?? [];
+  const plain = name.normalize('NFKD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 60);
+  return `${plain || 'photo'}-${crypto.randomUUID().slice(0, 8)}${extension.toLowerCase()}`;
+}
+
+/** `width` x `height` scaled down, never up, so the long edge is at most `maxEdge`. */
+export function fitWithin(width: number, height: number, maxEdge: number) {
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+function draw(bitmap: ImageBitmap, maxEdge: number) {
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas, fitWithin(bitmap.width, bitmap.height, maxEdge));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('This browser cannot resize photos. Try another browser.');
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return { canvas, context };
+}
+
+function isTransparent({ canvas, context }: ReturnType<typeof draw>) {
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  for (let i = 3; i < data.length; i += 4) if ((data[i] ?? 255) < 255) return true;
+  return false;
+}
+
+const encode = (canvas: HTMLCanvasElement, type: string, quality: number) =>
+  new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+
+/** Rejects, with a message for the editor, when the photo cannot be read or cannot be made small enough. */
+export async function shrinkPhoto(photo: Photo, limits: PhotoLimits = PHOTO_LIMITS): Promise<Photo> {
+  const extension = photo.extension.toLowerCase();
+  const light = photo.data.byteLength <= limits.maxBytes;
+  if (light && (WEB_FORMATS.has(extension) || NEVER_REDRAWN.has(extension))) return withExtension(photo, extension);
+  if (NEVER_REDRAWN.has(extension)) {
+    throw new Error(
+      `This ${extension.toUpperCase()} is ${megabytes(photo.data.byteLength)} and cannot be made smaller here. Choose one under ${megabytes(limits.maxBytes)}.`
+    );
+  }
+
+  let bitmap: ImageBitmap;
+  try {
+    // from-image applies the camera's rotation flag, which the canvas copy no longer carries.
+    bitmap = await createImageBitmap(new Blob([new Uint8Array(photo.data)]), { imageOrientation: 'from-image' });
+  } catch {
+    throw new Error(`This browser cannot read a .${extension} photo. Save it as a JPEG and choose that file.`);
+  }
+
+  try {
+    for (const step of [1, 0.75, 0.5]) {
+      const drawn = draw(bitmap, limits.maxEdge * step);
+      // JPEG has no transparency: a cut-out logo would come back on black.
+      const type = MAY_BE_TRANSPARENT.has(extension) && isTransparent(drawn) ? 'image/webp' : 'image/jpeg';
+      for (const quality of [0.82, 0.72, 0.6]) {
+        const blob = await encode(drawn.canvas, type, quality);
+        if (!blob || blob.size > limits.maxBytes) continue;
+        // A browser that cannot write WebP hands back a PNG, so trust the type of the result.
+        const written = { 'image/jpeg': 'jpg', 'image/webp': 'webp' }[blob.type] ?? 'png';
+        return withExtension(photo, written, new Uint8Array(await blob.arrayBuffer()));
+      }
+    }
+  } finally {
+    bitmap.close();
+  }
+  throw new Error(`This photo stays over ${megabytes(limits.maxBytes)} after resizing. Choose a smaller one.`);
+}

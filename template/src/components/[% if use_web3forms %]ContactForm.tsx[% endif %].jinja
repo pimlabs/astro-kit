@@ -1,0 +1,194 @@
+/**
+ * The contact form island. See .claude/rules/forms.md before changing it.
+ *
+ * Every string is a prop. Inputs are uncontrolled: values are read from
+ * FormData at submit time and the refs exist only to focus the first invalid
+ * field. An empty access key renders the form disabled with a visible message
+ * and never calls fetch, so a missing key can neither fail the build nor
+ * "succeed" without sending anything.
+ */
+import { useRef, useState, type SyntheticEvent } from 'react';
+import { WEB3FORMS_ENDPOINT, buildContactSubject, isRequiredFieldFilled, isValidEmail } from '../lib/forms';
+import type { UI } from '../lib/ui';
+
+export interface ContactFormProps {
+  accessKey: string;
+  siteName: string;
+  strings: typeof UI.form;
+}
+
+type Status = 'idle' | 'sending' | 'success' | 'error';
+type FieldErrors = { name?: string; email?: string; message?: string };
+
+const CONTROL =
+  'w-full rounded-control bg-background px-4 text-body text-foreground focus-ring disabled:cursor-not-allowed disabled:opacity-50';
+
+export default function ContactForm({ accessKey, siteName, strings }: ContactFormProps) {
+  const key = accessKey.trim();
+  const configured = key !== '';
+
+  const [status, setStatus] = useState<Status>('idle');
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+
+  function validate(data: FormData): FieldErrors {
+    const found: FieldErrors = {};
+    if (!isRequiredFieldFilled(String(data.get('name') ?? ''))) found.name = strings.required;
+    const email = String(data.get('email') ?? '');
+    if (!isRequiredFieldFilled(email)) found.email = strings.required;
+    else if (!isValidEmail(email)) found.email = strings.invalidEmail;
+    if (!isRequiredFieldFilled(String(data.get('message') ?? ''))) found.message = strings.required;
+    return found;
+  }
+
+  async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!configured || status === 'sending') return;
+
+    const form = event.currentTarget;
+    const data = new FormData(form);
+
+    // A filled honeypot means a bot filled every input. Report success without
+    // sending, so the bot gets no signal that it was caught.
+    if (String(data.get('botcheck') ?? '') !== '') {
+      setStatus('success');
+      return;
+    }
+
+    const found = validate(data);
+    setErrors(found);
+    const firstInvalid = found.name ? nameRef : found.email ? emailRef : found.message ? messageRef : null;
+    if (firstInvalid) {
+      firstInvalid.current?.focus();
+      return;
+    }
+
+    setStatus('sending');
+    data.set('subject', buildContactSubject(siteName, String(data.get('name') ?? '')));
+    data.set('access_key', key);
+    data.set('from_name', siteName);
+
+    try {
+      const response = await fetch(WEB3FORMS_ENDPOINT, { method: 'POST', body: data });
+      const result = await response.json();
+      if (result && result.success) {
+        setStatus('success');
+        form.reset();
+[%- if use_analytics %]
+        window.dispatchEvent(new CustomEvent('[[ event_prefix ]]:track', { detail: { name: 'contact_form_submit' } }));
+[%- endif %]
+      } else {
+        setStatus('error');
+      }
+    } catch {
+      setStatus('error');
+    }
+  }
+
+  if (status === 'success') {
+    return (
+      <p role="status" className="text-body text-foreground">
+        {strings.success}
+      </p>
+    );
+  }
+
+  const disabled = !configured;
+
+  return (
+    <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-6">
+      {disabled && <p className="text-small text-muted">{strings.unavailable}</p>}
+
+      {/* Off-screen by position and hidden from assistive tech, never
+          display:none: some bots skip a field hidden that way. */}
+      <label htmlFor="botcheck" aria-hidden="true" className="sr-only">
+        {strings.honeypot}
+        <input type="text" id="botcheck" name="botcheck" tabIndex={-1} autoComplete="off" />
+      </label>
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor="name" className="text-small text-muted">
+          {strings.name}
+        </label>
+        <input
+          ref={nameRef}
+          id="name"
+          name="name"
+          type="text"
+          autoComplete="name"
+          required
+          disabled={disabled}
+          aria-invalid={errors.name ? 'true' : undefined}
+          aria-describedby={errors.name ? 'name-error' : undefined}
+          className={`h-12 py-3 ${CONTROL} ${errors.name ? 'border-2 border-danger' : 'border border-border'}`}
+        />
+        {errors.name && (
+          <p id="name-error" role="alert" className="text-small text-danger">
+            {errors.name}
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor="email" className="text-small text-muted">
+          {strings.email}
+        </label>
+        <input
+          ref={emailRef}
+          id="email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          disabled={disabled}
+          aria-invalid={errors.email ? 'true' : undefined}
+          aria-describedby={errors.email ? 'email-error' : undefined}
+          className={`h-12 py-3 ${CONTROL} ${errors.email ? 'border-2 border-danger' : 'border border-border'}`}
+        />
+        {errors.email && (
+          <p id="email-error" role="alert" className="text-small text-danger">
+            {errors.email}
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor="message" className="text-small text-muted">
+          {strings.message}
+        </label>
+        <textarea
+          ref={messageRef}
+          id="message"
+          name="message"
+          required
+          disabled={disabled}
+          aria-invalid={errors.message ? 'true' : undefined}
+          aria-describedby={errors.message ? 'message-error' : undefined}
+          className={`h-40 py-3 ${CONTROL} ${errors.message ? 'border-2 border-danger' : 'border border-border'}`}
+        />
+        {errors.message && (
+          <p id="message-error" role="alert" className="text-small text-danger">
+            {errors.message}
+          </p>
+        )}
+      </div>
+
+      {status === 'error' && (
+        <p role="alert" className="text-small text-danger">
+          {strings.error}
+        </p>
+      )}
+
+      {/* Button.astro cannot be imported into a React island, so this repeats its primary variant. */}
+      <button
+        type="submit"
+        disabled={disabled || status === 'sending'}
+        className="focus-ring inline-flex h-12 items-center justify-center rounded-control bg-accent px-6 text-body text-accent-foreground hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {status === 'sending' ? strings.sending : strings.submit}
+      </button>
+    </form>
+  );
+}

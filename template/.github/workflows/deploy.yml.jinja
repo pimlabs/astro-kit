@@ -1,0 +1,595 @@
+[%- set providers = analytics_providers if use_analytics else [] -%]
+[%- set var_of = {'ga4': 'GA_MEASUREMENT_ID', 'clarity': 'CLARITY_PROJECT_ID', 'meta_pixel': 'META_PIXEL_ID', 'gtm': 'GTM_CONTAINER_ID'} -%]
+[%- set short_of = {'ga4': 'GA', 'clarity': 'CL', 'meta_pixel': 'PX', 'gtm': 'GTM'} -%]
+[%- set host_of = {'ga4': 'googletagmanager', 'clarity': 'clarity\\.ms', 'meta_pixel': 'connect\\.facebook\\.net', 'gtm': 'googletagmanager'} -%]
+[%- set gate = '' if cloudflare_secrets_set else " && env.HAS_CLOUDFLARE_TOKEN == 'true'" -%]
+[%- set prod_switch = " ${{ github.ref == 'refs/heads/main' && '--production' || '' }}" if route_mode != 'none' else '' -%]
+[%- set ns = namespace(hosts=[], names=[]) -%]
+[%- set reach = "github.ref == 'refs/heads/main'\n|| (github.event_name == 'push'\n&& startsWith(github.ref, 'refs/heads/preview/')\n&& github.event.sender.type != 'Bot')" -%]
+[%- set reach = reach ~ ("\n|| (github.event_name == 'push'\n&& startsWith(github.ref, 'refs/heads/content/')\n&& (github.event.sender.type != 'Bot' || github.event.sender.login == 'keystatic-cloud[bot]'))" if use_keystatic else '') -%]
+[%- set deploy_on = ("needs.build.outputs.due != 'false'\n&& (" ~ reach ~ ")") if daily_rebuild else reach -%]
+[%- set upload_on = ("steps.due.outputs.build != 'false'\n&& (" ~ reach ~ ")") if daily_rebuild else reach -%]
+[%- set when_due = "\n        if: steps.due.outputs.build != 'false'" if daily_rebuild else '' -%]
+[%- for p in providers -%]
+[%- if host_of[p] not in ns.hosts %][% set ns.hosts = ns.hosts + [ host_of[p] ] %][% endif -%]
+[%- set ns.names = ns.names + [ env_prefix ~ var_of[p] ] -%]
+[%- endfor -%]
+[#- An answer that becomes a YAML value goes through `dump` (a JSON string, which YAML reads
+    as typed) or sits in single quotes with each ' doubled. Unquoted, YAML reads it: 1.10 is
+    the number 1.1, ` #` starts a comment, `: ` breaks the file. -#]
+name: Deploy to Cloudflare Workers
+
+# Managed by astro-kit. Per-site differences are answers in .astro-kit.yml;
+# change one with `astro-kit update --set key=value` rather than editing here.
+
+on:
+  # main deploys to production. A preview/** branch uploads a preview with a
+  # stable URL of its own, so a feature, or several merged into one branch,
+  # can be seen before main.[% if use_keystatic %] A content/** branch is a Keystatic
+  # Cloud branch and gets a preview the same way.[% endif %] Pull requests run nothing,
+  # and neither does any other branch: work costs no minutes until someone
+  # pushes it to preview/.
+  push:
+    branches:
+      - main
+      - 'preview/**'
+[%- if use_keystatic %]
+      - 'content/**'
+[%- endif %]
+    # NEVER '**.md'. GitHub's `**` crosses directories, so it swallows every
+    # Markdown entry under src/content/ exactly like README.md, and a
+    # content-only commit produces no run at all: no red run to notice, just
+    # nothing. The patterns are anchored so only repo docs and infra are skipped.
+    #
+    # NOT IGNORED, AND MUST NOT BE: wrangler.jsonc, public/_headers and
+    # public/_redirects. They are inputs to the build and to Cloudflare's
+    # asset router, so a commit touching only _redirects must deploy.
+    paths-ignore:
+[%- for p in ci_paths_ignore %]
+      - '[[ (p ~ '') | replace("'", "''") ]]'
+[%- endfor %]
+[%- if daily_rebuild %]
+  # THE DAILY REBUILD IS LOAD-BEARING FOR SCHEDULED PUBLISHING. A static site
+  # applies a future publish date only when something rebuilds, so without
+  # this a future-dated entry waits for the next push. 01:17 UTC, off the
+  # hour. GitHub disables a schedule after 60 days without repository activity.
+  # A run builds only when a date in publish_date_fields has arrived since the
+  # last successful run on main, which the first step of `build` checks.
+  schedule:
+    - cron: '17 1 * * *'
+[%- endif %]
+  workflow_dispatch:
+
+# A preview branch cancels its superseded run, because a preview of an old
+# commit has no value once a newer one is pushed. main queues and never
+# cancels, so two pushes land in commit order rather than racing.
+concurrency:
+  group: deploy-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+# TWO JOBS, AND THE SPLIT IS THE SECURITY BOUNDARY. `build` runs the commit's
+# own code (install scripts, astro.config, the build) and references no
+# Cloudflare secret, so code from any branch may run there. `deploy`
+# holds CLOUDFLARE_API_TOKEN, and a secret a job references is in its runner's
+# memory from the first step, skipped steps included. So untrusted code is
+# kept out by the job-level `if` on `deploy`, never by step conditions.
+jobs:
+  build:
+    # Deleting a branch is a push too, with nothing left to check out.
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+[%- if daily_rebuild %]
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      due: ${{ steps.due.outputs.build }}
+[%- endif %]
+    steps:
+      # FULL HISTORY IS LOAD-BEARING, NOT A DEFAULT LEFT ALONE. The sitemap's
+      # per-URL `lastmod` is read from `git log`. In a depth-1 clone every file
+      # appears to have been created by the one fetched commit, so every dated
+      # URL would carry the same deploy-day timestamp: plausible, identical
+      # lies that teach a crawler to ignore the field.
+      #
+      # This is also why the build stays on a GitHub runner rather than
+      # Workers Builds: its shallow clone could only be undone by a command
+      # living in a dashboard field with no history and no review.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: [[ bun_version | dump ]]
+[%- if daily_rebuild %]
+
+      # A scheduled run goes on only when an entry's date (a field listed in
+      # publish_date_fields) falls between the last successful run on main and
+      # now, so a day with nothing due costs one short job. The windows
+      # overlap, so no date is skipped, and a run that cannot decide builds.
+      # Every later step repeats the `if`: a job has no way to end early green.
+      - name: Check whether a publish date has arrived
+        id: due
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].created_at // empty') || since=
+          if [ -z "$since" ]; then
+            echo "::notice::Found no earlier successful run on main, so this run builds."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code=0
+          bun scripts/publish-due.mjs "$since" || code=$?
+          case "$code" in
+            0) echo "build=true" >> "$GITHUB_OUTPUT" ;;
+            1) echo "::notice::No publish date falls between the last successful run on main ($since) and now, so this run stops here."
+               echo "build=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::warning::scripts/publish-due.mjs could not decide, so this run builds."
+               echo "build=true" >> "$GITHUB_OUTPUT" ;;
+          esac
+[%- endif %]
+
+      - run: bun install --frozen-lockfile[[ when_due ]]
+
+      - name: Cache Astro/Vite build artifacts[[ when_due ]]
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .astro
+            node_modules/.astro
+            node_modules/.vite
+          key: astro-${{ hashFiles('bun.lock') }}-${{ hashFiles('src/**') }}
+          restore-keys: |
+            astro-${{ hashFiles('bun.lock') }}-
+            astro-
+[%- for cmd in ci_checks_before_build %]
+[% if 'astro check' in cmd %]
+      # typescript stays on the 6.x range: TypeScript 7 dropped the
+      # programmatic compiler API `astro check` calls, and the failure reads
+      # like a broken install rather than a version constraint.
+[%- endif %]
+      - run: [[ (cmd ~ '') | dump ]][[ when_due ]]
+[%- endfor %]
+
+      # Fails on a value off the site's own scale or a colour pair below its
+      # contrast. Only reports while src/styles/global.css has no `@contrast` or
+      # `@budget` line, which is every site older than this step.
+      - name: Assert styles stay on the design scale[[ when_due ]]
+        run: bun scripts/check-design.mjs
+[%- if use_analytics and ci_check_events %]
+
+      # Fails when the code fires an event src/lib/analytics-events.ts does not
+      # list, or the catalogue lists one the code never fires. Local run:
+      # `bun scripts/check-analytics-events.mjs`.
+      - name: Assert the analytics event catalogue matches the code[[ when_due ]]
+        run: bun scripts/check-analytics-events.mjs
+[%- endif %]
+[%- if use_keystatic %]
+
+      # The site reads src/data/*.json as plain imports, so a file can drift out
+      # of agreement with its Keystatic schema while every page still renders.
+      # The only place the damage shows is the admin, which no other step
+      # opens. This one opens every entry through Keystatic's own reader.
+      - name: Assert every Keystatic entry still opens in the admin[[ when_due ]]
+        run: bun scripts/check-keystatic-data.mjs
+[%- endif %]
+[%- if intake != 'none' %]
+
+      # Spec integrity: statuses, approvals with a name and a date, sources
+      # that exist. Before the build because a broken spec is not worth building.
+      - name: Assert the spec is well formed[[ when_due ]]
+        run: bun scripts/check-spec.mjs
+[%- endif %]
+[%- if intake == 'rebuild' %]
+
+      - name: Assert the redirect map is complete[[ when_due ]]
+        run: bun scripts/check-parity.mjs
+[%- endif %]
+
+      # THE BUILD NEEDS ITS ENV. A missing [[ env_prefix ]]SITE_URL falls back to
+      # whatever astro.config.mjs hardcodes, and a wrong canonical host looks
+      # completely normal in a browser.
+      #
+      # Preview builds use the SAME canonical host on purpose: a preview that
+      # advertised itself as canonical would be a crawlable duplicate. Canonical
+      # pointing at production plus X-Robots-Tag: noindex (public/_headers) is
+      # the pair that keeps a preview invisible to search.
+      #
+      # None of these is secret, so they live in Actions *variables*, where
+      # their values stay readable: Settings, Secrets and variables, Actions.
+      - run: [[ ci_build_command | dump ]][[ when_due ]]
+        env:
+          [[ env_prefix ]]SITE_URL: ${{ vars.[[ env_prefix ]]SITE_URL }}
+[%- if use_web3forms %]
+          [[ env_prefix ]]WEB3FORMS_KEY: ${{ vars.[[ env_prefix ]]WEB3FORMS_KEY }}
+[%- endif %]
+[%- if use_keystatic %]
+          PUBLIC_KEYSTATIC_CLOUD_PROJECT: ${{ vars.PUBLIC_KEYSTATIC_CLOUD_PROJECT }}
+[%- endif %]
+[%- for p in providers %]
+          [[ env_prefix ]][[ var_of[p] ]]: ${{ vars.[[ env_prefix ]][[ var_of[p] ]] }}
+[%- endfor %]
+[%- if use_analytics %]
+          [[ env_prefix ]]ANALYTICS_OFF: ${{ github.ref != 'refs/heads/main' && '1' || '' }}
+[%- endif %]
+[%- for cmd in ci_checks_after_build %]
+
+      - run: [[ (cmd ~ '') | dump ]][[ when_due ]]
+[%- endfor %]
+[%- if intake != 'none' %]
+
+[%- if route_mode == 'none' %]
+
+      # route_mode is none, so the gates after the build only REPORT. Strictness
+      # begins on the commit that sets route_mode (`astro-kit update --set
+      # route_mode=...`), which renders the production switch below.
+[%- else %]
+
+      # A push to main runs the gates strictly (--production): an unapproved
+      # route, a leak or a lost URL fails the deploy. Preview branches only report.
+[%- endif %]
+      - name: Assert only approved content ships[[ when_due ]]
+        run: bun scripts/check-spec.mjs --dist[[ prod_switch ]]
+[%- endif %]
+[%- if intake == 'rebuild' %]
+
+      - name: Assert no legacy URL is lost[[ when_due ]]
+        run: bun scripts/check-parity.mjs --dist[[ prod_switch ]]
+[%- endif %]
+[%- if site_host %]
+
+      # Fail loudly rather than shipping the fallback. The canonical host is
+      # the one mistake that cannot be caught later by looking at the page.
+      - name: Assert the canonical host made it into the build[[ when_due ]]
+        run: |
+          if ! grep -rqF 'https://[[ site_host ]]' dist/sitemap-0.xml; then
+            echo "::error::The sitemap does not use the canonical host. [[ env_prefix ]]SITE_URL is probably unset; set the Actions variable to https://[[ site_host ]]."
+            grep -o 'https://[^/<]*' dist/sitemap-0.xml | sort -u | head -3
+            exit 1
+          fi
+[%- else %]
+
+      # No canonical host is decided yet (site_host is empty in .astro-kit.yml).
+      # A SET variable must still land; production refuses to deploy below.
+      - name: Assert the canonical host made it into the build[[ when_due ]]
+        env:
+          SITE_URL: ${{ vars.[[ env_prefix ]]SITE_URL }}
+        run: |
+          if [ -n "$SITE_URL" ] && ! grep -rqF "$SITE_URL" dist/sitemap-0.xml; then
+            echo "::error::[[ env_prefix ]]SITE_URL is set to $SITE_URL but the sitemap does not use it. Check how astro.config.mjs reads it."
+            grep -o 'https://[^/<]*' dist/sitemap-0.xml | sort -u | head -3
+            exit 1
+          fi
+[%- endif %]
+
+      # A raw image copied into dist/ next to its optimised version, or an OG
+      # card no page links, costs bytes on every deploy and shows in no browser.
+      # Reference-based: an image passes when a page, stylesheet, script,
+      # manifest or sitemap names it. Local run: `bun scripts/check-dist-assets.mjs`.
+      - name: Assert every image in dist/ is referenced[[ when_due ]]
+        run: bun scripts/check-dist-assets.mjs
+
+      # Title, description, canonical, Open Graph, one h1, and a sitemap that
+      # lists exactly the indexable pages. Noindex pages are skipped. Local
+      # run: `bun scripts/check-dist-seo.mjs`.
+      - name: Assert every indexable page has a complete head and is in the sitemap[[ when_due ]]
+        run: bun scripts/check-dist-seo.mjs
+
+      # _headers and _redirects are parsed by Cloudflare, never served, so a
+      # typo in either is invisible in dist/ and in the browser until someone
+      # requests the one URL it broke. Assert they made it out of public/ and
+      # that the rules with real consequences are present.
+      - name: Assert the asset router config shipped[[ when_due ]]
+        run: |
+          fail=0
+          for f in dist/_headers dist/_redirects; do
+            [ -f "$f" ] || { echo "::error::$f is missing from the build. It must live in public/ so Astro copies it."; fail=1; }
+          done
+          # Match the rule line itself, not the word: the comments in _headers also say workers.dev.
+          grep -A1 -F 'https://:version.:subdomain.workers.dev/*' dist/_headers 2>/dev/null | grep -qi 'X-Robots-Tag: noindex' || { echo "::error::dist/_headers lost the workers.dev noindex rule. Every preview URL would be a crawlable duplicate of the site."; fail=1; }
+[%- if use_keystatic %]
+          grep -qE '^/keystatic/:section\s+/keystatic/\s+200' dist/_redirects 2>/dev/null || { echo "::error::dist/_redirects has lost the /keystatic/:section fallback. The admin 404s on a hard reload."; fail=1; }
+[%- endif %]
+[%- if critical_redirects %]
+          # Compared as text with each rule's first column: a path such as /blog/* is not a pattern.
+          for path in[% for r in critical_redirects %] \
+            '[[ (r ~ '') | replace("'", "'\\''") ]]'[% endfor %]
+          do
+            awk 'NF > 1 { print $1 }' dist/_redirects 2>/dev/null | grep -xF -e "$path" >/dev/null || { echo "::error::dist/_redirects has lost the rule for $path, a retired path listed in critical_redirects."; fail=1; }
+          done
+[%- endif %]
+          exit $fail
+
+      # Cloudflare DROPS an invalid _headers or _redirects rule at boot and the
+      # deploy still succeeds, so the only place the rejection shows is the
+      # log of `wrangler dev`. Needs wrangler in devDependencies.
+      - name: Assert Cloudflare accepts _headers and _redirects[[ when_due ]]
+        run: |
+          log="$RUNNER_TEMP/wrangler-dev.log"
+          bunx wrangler dev --port 8788 --ip 127.0.0.1 > "$log" 2>&1 &
+          pid=$!
+          ready=no
+          for i in $(seq 1 60); do
+            if grep -q 'Ready on' "$log"; then ready=yes; break; fi
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          if [ "$ready" != yes ]; then
+            echo "::error::wrangler dev did not start within 60 seconds:"
+            cat "$log"
+            exit 1
+          fi
+          if grep -Eiq 'invalid (redirect|header) rule' "$log"; then
+            echo "::error::Cloudflare would silently drop a rule in _headers or _redirects:"
+            grep -A3 -Ei 'invalid (redirect|header) rule' "$log"
+            exit 1
+          fi
+          grep -Eq 'Parsed [0-9]+ valid header rule' "$log" || { echo "::error::wrangler did not report parsing _headers."; cat "$log"; exit 1; }
+[%- if providers %]
+
+      # The analytics promise is that nothing ships when nothing is configured,
+      # and that a configured id actually arrives. Both are asserted rather
+      # than trusted.
+      #
+      # __[[ event_prefix ]]Consent, not [[ event_prefix ]]-consent: a privacy policy legitimately prints the
+      # storage key in its cookie table, so the shorter string matches a clean
+      # build. The variable-name leak check is HTML-only and skips
+      # dist/keystatic, whose bundle carries field names by design.
+      - name: Assert analytics ships only what is configured[[ when_due ]]
+        env:
+[%- for p in providers %]
+          [[ short_of[p] ]]: ${{ vars.[[ env_prefix ]][[ var_of[p] ]] }}
+[%- endfor %]
+        run: |
+          # A configured id IS the on switch, so these variables are the whole
+          # state. [[ env_prefix ]]ANALYTICS_OFF is set on every branch but main.
+[%- for p in providers %]
+          [[ short_of[p] | lower ]]=$(printf '%s' "$[[ short_of[p] ]]" | tr -d '[:space:]')
+[%- endfor %]
+          fail=0
+
+          if [% for p in providers %][ -z "$[[ short_of[p] | lower ]]" ][% if not loop.last %] && [% endif %][% endfor %]; then
+            if grep -rql "[[ (ns.hosts + [ '__' ~ event_prefix ~ 'Consent' ]) | join('\\|') ]]" dist/; then
+              echo "::error::No analytics id is set, but dist/ contains provider code. The build-time gate in the Analytics component is broken."
+              fail=1
+            fi
+          fi
+
+          if grep -rl --include='*.html' "[[ ns.names | join('\\|') ]]" dist/ | grep -qv '^dist/keystatic/'; then
+            echo "::error::An analytics variable name reached a rendered page. Only resolved id strings may be passed through define:vars."
+            fail=1
+          fi
+
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            # A preview must never report into the real property.
+            for id in [% for p in providers %]"$[[ short_of[p] | lower ]]"[% if not loop.last %] [% endif %][% endfor %]; do
+              [ -n "$id" ] || continue
+              if grep -rqF "$id" dist/; then
+                echo "::error::The preview build carries the production analytics id $id. [[ env_prefix ]]ANALYTICS_OFF did not reach the Analytics component."
+                fail=1
+              fi
+            done
+          else
+            # Grep for the ID ITSELF, not the provider host: the inline
+            # bootstrap can carry every provider's loader once ANY provider is
+            # on, so only the resolved id proves the right one reached a page.
+[%- for p in providers %]
+            if [ -n "$[[ short_of[p] | lower ]]" ] && ! grep -rqF "$[[ short_of[p] | lower ]]" dist/ --include='*.html'; then
+              echo "::error::[[ env_prefix ]][[ var_of[p] ]] is set but the id never reached a page."
+              fail=1
+            fi
+[%- endfor %]
+          fi
+          exit $fail
+[%- endif %]
+
+      # The deploy job ships these exact bytes rather than building again, so
+      # what reaches Cloudflare is what the asserts above checked. Uploaded
+      # only when deploy will run: artifact storage on a private repository is
+      # metered. Hidden files are skipped by default, and dist/.well-known/ is one.
+      # overwrite: a re-run of all jobs uploads the same name into the same run.
+      - name: Hand dist/ to the deploy job
+        if: >-
+          [[ upload_on | indent(10) ]]
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dist
+          path: dist
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # ---------------------------------------------------------------------------
+  # Who starts this job: main (a push, the schedule, a dispatch) and a
+  # person's push to preview/**[% if use_keystatic %], plus a push to content/** by a person
+  # or by Keystatic Cloud (keystatic-cloud[bot])[% endif %]. Any other bot push, any
+  # other branch, and a dispatch anywhere but main build and stop here.
+  #
+  # A push runs the pushed commit's own copy of this file, so the gate holds
+  # only while everyone who can push to this repository may be trusted with
+  # its secrets. A cloud agent opens its pull request as before and pushes to
+  # preview/ when the owner asks; a push GitHub records as a bot's still stops.
+  # ---------------------------------------------------------------------------
+  deploy:
+    needs: build
+    if: >-
+      [[ deploy_on | indent(6) ]]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+[%- if not cloudflare_secrets_set %]
+    env:
+      # cloudflare_secrets_set is false: the Cloudflare steps are gated on this
+      # and SKIPPED while no token exists, instead of failing with an
+      # authentication error that reads like an outage. A green run means a
+      # working build, not a working deployment.
+      HAS_CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+[%- endif %]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: [[ bun_version | dump ]]
+
+      # For wrangler only: wrangler-action v4 runs the wrangler pinned in
+      # package.json, from node_modules.
+      - run: bun install --frozen-lockfile
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: dist
+          path: dist
+[%- if cloudflare_secrets_set %]
+
+      # wrangler-action fails on a missing token with an authentication error
+      # that reads like a Cloudflare outage rather than an unset secret. Name
+      # the real cause here instead. A token that exists with the wrong
+      # permissions (e.g. only Cache Purge:Edit) passes this check and still
+      # cannot deploy; re-issue it with the two permissions in runbook step 2.
+      - name: Assert the Cloudflare credentials are set
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          fail=0
+          [ -n "$CF_API_TOKEN" ]  || { echo "::error::Secret CLOUDFLARE_API_TOKEN is empty. It needs Workers Scripts:Edit."; fail=1; }
+          [ -n "$CF_ACCOUNT_ID" ] || { echo "::error::Secret CLOUDFLARE_ACCOUNT_ID is empty. Read it from the dashboard of the account the owner named, never from a CLI login."; fail=1; }
+          exit $fail
+[%- else %]
+
+      - name: Skipped while no Cloudflare token exists
+        if: env.HAS_CLOUDFLARE_TOKEN != 'true'
+        run: |
+          echo "::notice::CLOUDFLARE_API_TOKEN is not set, so nothing deploys and no preview is uploaded. The build job ran the build and every assert."
+
+      - name: Assert the Cloudflare account id is set
+        if: env.HAS_CLOUDFLARE_TOKEN == 'true'
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CF_ACCOUNT_ID" ] || { echo "::error::Secret CLOUDFLARE_ACCOUNT_ID is empty. Read it from the dashboard of the account the owner named, never from a CLI login."; exit 1; }
+[%- endif %]
+[%- if not site_host %]
+
+      - name: Refuse to deploy without a canonical host
+        if: github.ref == 'refs/heads/main'[[ gate ]]
+        run: |
+          echo "::error::site_host is empty in .astro-kit.yml, so the build carries a placeholder origin. Run astro-kit update --set site_host=<host> before the first production deploy."
+          exit 1
+[%- endif %]
+
+      # ---------------------------------------------------------------------
+      # Production. One atomic version switch and no cache purge: Workers
+      # partitions its asset cache by version, so a new deploy starts cold.
+      #
+      # main only: workflow_dispatch can be pointed at any branch carrying this
+      # file, and a dispatch from a feature branch must never put unmerged work
+      # on the production Worker.
+      #
+      # wrangler-action v4 uses the wrangler pinned in package.json, which
+      # `bun install` above put in node_modules.
+      # ---------------------------------------------------------------------
+      - name: Deploy to production
+        if: github.ref == 'refs/heads/main'[[ gate ]]
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+
+      # ---------------------------------------------------------------------
+      # Preview, for every branch but main. `versions upload` uploads a
+      # version WITHOUT making it live, and --preview-alias gives it a stable
+      # URL named after the branch, so the link keeps working as commits land.
+      # It needs the Worker to exist already, so the first deploy comes first.
+      #
+      # The alias has to be a DNS label, so the branch name is lowercased and
+      # every character outside [a-z0-9-] becomes a hyphen: `preview/home-hero`
+      # becomes `preview-home-hero`[% if use_keystatic %] and `content/new-post` becomes
+      # `content-new-post`, so the two kinds never share one[% endif %]. Alias + "-" +
+      # worker name must fit in 63 characters, so the alias is cut to
+      # [[ 62 - (worker_name | length) ]] characters, and two branch names that agree that far share a URL.
+      #
+      # Cloudflare keeps the 1000 most recently deployed aliases of a Worker
+      # and drops the oldest, so a shipped branch's alias ages out by itself.
+      # ---------------------------------------------------------------------
+      - name: Derive a preview alias from the branch name
+        if: github.ref != 'refs/heads/main'[[ gate ]]
+        id: alias
+        # The branch name goes through env, never into the script text: a ref
+        # may contain quotes, $ and backticks, and inlining it is injection.
+        env:
+          RAW: ${{ github.ref_name }}
+        run: |
+          alias=$(printf '%s' "$RAW" \
+            | tr '[:upper:]' '[:lower:]' \
+            | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g; s/^-+//; s/-+$//')
+          alias=$(printf '%s' "$alias" | cut -c1-[[ 62 - (worker_name | length) ]] | sed -E 's/-+$//')
+          if [ -z "$alias" ]; then
+            echo "::error::Could not derive a preview alias from branch '$RAW'."
+            exit 1
+          fi
+          echo "alias=$alias" >> "$GITHUB_OUTPUT"
+          echo "Preview alias: $alias"
+
+      - name: Upload a preview version
+        if: github.ref != 'refs/heads/main'[[ gate ]]
+        id: preview
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: versions upload --preview-alias ${{ steps.alias.outputs.alias }}
+
+      # The preview URL is read out of wrangler's own output rather than
+      # rebuilt from parts, because the *.workers.dev subdomain belongs to the
+      # Cloudflare account and is recorded nowhere in this repository.
+      #
+      # THE ALIAS URL, NOT THE FIRST URL IN THE OUTPUT. wrangler prints a
+      # versioned URL first, so a plain `head -1` publishes a link that dies on
+      # the next commit while it claims to follow the branch.
+      #
+      # It lands in the run summary and on the commit as a status named
+      # `preview: <alias>`, which GitHub shows beside the commit, on the branch,
+      # and in the checks of a pull request whose head is that same commit.
+      - name: Publish the preview URL
+        if: github.ref != 'refs/heads/main'[[ gate ]]
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WRANGLER_OUTPUT: ${{ steps.preview.outputs.command-output }}
+          ALIAS: ${{ steps.alias.outputs.alias }}
+        run: |
+          url=$(printf '%s' "$WRANGLER_OUTPUT" \
+            | grep -oE "https://${ALIAS}-[[ worker_name ]]\.[a-z0-9-]+\.workers\.dev" \
+            | head -1)
+          followed=yes
+          if [ -z "$url" ]; then
+            url=$(printf '%s' "$WRANGLER_OUTPUT" \
+              | grep -oE 'https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev' \
+              | head -1)
+            followed=no
+          fi
+          if [ -z "$url" ]; then
+            echo "::warning::wrangler printed no preview URL. Open the run log and look for the '$ALIAS' alias."
+            exit 0
+          fi
+          if [ "$followed" = yes ]; then
+            note="Follows the branch: every new commit replaces what it serves."
+          else
+            note="Pinned to this commit: the branch alias was not printed."
+          fi
+          printf 'Preview for `%s`: %s\n\n%s It carries `X-Robots-Tag: noindex`, so it will not be indexed.\n' \
+            "$ALIAS" "$url" "$note" >> "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state=success -f context="preview: $ALIAS" -f target_url="$url" -f description="$note" >/dev/null \
+            || echo "::warning::Could not attach the preview URL to the commit. It is in this run's summary."

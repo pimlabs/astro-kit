@@ -1,0 +1,53 @@
+/**
+ * Navigation as data. Labels come from UI so a language change reaches them.
+ *
+ * EVERY HREF ENDS IN A SLASH, or is an in-page anchor like `/#services`.
+ * Astro builds dist/<route>/index.html and the canonical carries the slash, so
+ * an unslashed link works only through a 307 and gives every page a second
+ * discoverable URL. Nothing errors; a lookup comparing `/contact` with a
+ * stored `/contact/` just falls back to its default.
+ */
+import { LEGAL_PAGES } from './build-config.mjs';
+import { HEADER } from './editable-texts';
+import { UI } from './ui';
+
+export interface NavItem {
+  label: string;
+  href: string;
+  /**
+   * Analytics event name, emitted as `data-track` by the component that renders
+   * the item. The event check reads this literal spelling of the property.
+   */
+  track?: string;
+}
+
+[% if use_blog -%]
+export const PRIMARY_NAV: readonly NavItem[] = [{ label: UI.blog.title, href: '/blog/' }];
+[%- else -%]
+/** Empty at start: with no items the header shows the wordmark and the CTA only. */
+export const PRIMARY_NAV: readonly NavItem[] = [];
+[%- endif %]
+
+export const HEADER_CTA: NavItem = {
+  label: HEADER.buttonLabel ?? UI.header.cta,
+  href: '/contact/',
+  track: 'cta_click',
+};
+
+export const FOOTER_NAV: readonly NavItem[] = [
+  { label: UI.nav.home, href: '/' },
+[%- if use_blog %]
+  { label: UI.blog.title, href: '/blog/' },
+[%- endif %]
+  { label: UI.nav.contact, href: '/contact/' },
+];
+
+const LEGAL_LABELS: Record<string, string> = {
+  privacy: UI.nav.privacy,
+  terms: UI.nav.terms,
+};
+
+export const LEGAL_NAV: readonly NavItem[] = LEGAL_PAGES.map(({ id, route }) => ({
+  label: LEGAL_LABELS[id] ?? id,
+  href: route,
+}));

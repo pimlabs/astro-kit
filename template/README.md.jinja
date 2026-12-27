@@ -1,0 +1,60 @@
+# [[ site_name ]]
+
+Replace this paragraph with what [[ site_name ]] is and who it is for, in two or three sentences.
+
+Built with Astro (static output), Tailwind CSS v4 and bun, deployed to Cloudflare Workers Static Assets from GitHub Actions. Created with astro-kit; the kit version and every answer are recorded in `.astro-kit.yml`.
+
+## Run it
+
+```sh
+bun install
+bun run dev
+```
+
+Everything works with every environment variable empty: the contact form renders disabled, analytics ships nothing, and the canonical host is a placeholder until `site_host` is set.
+
+| command | what it does |
+|---|---|
+| `bun run dev` | Dev server[% if use_keystatic %]; the admin at `/keystatic/` edits local files[% endif %] |
+| `bun run build` | Static build into `dist/` |
+| `bun run preview` | Serve `dist/` without Cloudflare's router |
+| `bun run preview:worker` | Build, then Cloudflare's real asset router on `localhost:8787`: `_headers`, `_redirects`, the 404 status and trailing-slash redirects. Needs no login |
+| `bun run check` | `astro check`, then every kit check that reads source files |
+| `bun run check:dist` | After `bun run build`: every kit check that reads `dist/` |
+| `bun test` | Unit tests |
+[%- if intake != 'none' %]
+| `bun run gate` | After `bun run build`: checks that `dist/` carries only approved copy[% if intake == 'rebuild' %] and that no legacy URL is lost[% endif %]. `-- --production` rehearses launch |
+[%- endif %]
+| `bun run doctor` | Offline launch-readiness report: what blocks launch, what only warns |
+| `bun run deploy:dry` | `wrangler deploy --dry-run`, no upload |
+
+There is no `deploy` script. Production deploys come from CI on `main`.
+
+## Where things live
+
+| what | where |
+|---|---|
+| Pages | `src/pages/` |
+| Route titles and descriptions | `src/lib/seo.ts` |
+| Contact page's opening text and search texts, header button | `src/data/contact-page.json`, `src/data/header.json` |
+| Organisation, contact and social details | `src/data/site-settings.json` |
+| Legal text | `src/content/pages/` |
+[%- if use_blog %]
+| Blog articles and categories | `src/content/posts/`, `src/data/categories/` |
+[%- endif %]
+| Tokens | `src/styles/global.css` |
+[%- if intake != 'none' %]
+| Approved copy, sitemap, design tokens, features, questions | `spec/` |
+[%- endif %]
+[%- if intake == 'rebuild' %]
+| Legacy site inventory, URL map and cutover proof | `audit/` |
+[%- endif %]
+| Managed kit code (do not edit by hand) | `src/kit/`, the kit's files in `scripts/`, `deploy/`, `.claude/rules/`, `.github/workflows/deploy.yml` |
+
+## Going live
+
+1. Answer the open rows in [`docs/decisions.md`](docs/decisions.md).
+2. Follow [`deploy/RUNBOOK-cloudflare-workers.md`](deploy/RUNBOOK-cloudflare-workers.md) from the GitHub repository to the domain.
+3. Work through [`ROADMAP.md`](ROADMAP.md) and run `bun run doctor` until nothing blocks launch.
+
+A push to a `preview/` branch gets a `noindex` preview on `*.workers.dev`, at a URL that stays the same for that branch, once the first production deploy has happened (`git push origin feat/x:preview/x`). Pull requests run no CI. Agent instructions are in [`AGENTS.md`](AGENTS.md).

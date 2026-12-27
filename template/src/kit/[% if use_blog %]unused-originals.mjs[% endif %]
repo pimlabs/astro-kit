@@ -1,0 +1,57 @@
+// @ts-check
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SOURCES = 'src/assets/images';
+const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
+const REFERRER = /\.(html|css|m?js|json|xml|webmanifest)$/i;
+
+/** @param {string} dir */
+const filesIn = (dir) =>
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name))
+    : [];
+
+/** A page writes a space or an accent in a file name as %20 and the like. */
+const isNamed = (/** @type {string} */ name, /** @type {string} */ text) => text.includes(name) || text.includes(encodeURI(name));
+
+/**
+ * Removes the originals of content images that no page shows.
+ *
+ * The glob in src/lib/articles.ts makes Vite emit every file below
+ * src/assets/images, and Astro removes an original only when a page renders it.
+ * So the photo of a draft would stay in dist/, open to anyone who finds it, and
+ * scripts/check-dist-assets.mjs would turn a save in the admin into a failed
+ * deploy.
+ *
+ * Only an exact copy of a file in that folder that nothing in dist/ names is
+ * removed. Any other stray image still fails the check.
+ *
+ * @returns {import('astro').AstroIntegration}
+ */
+export function unusedOriginals() {
+  return {
+    name: 'unused-originals',
+    hooks: {
+      'astro:build:done': ({ dir, logger }) => {
+        const files = filesIn(fileURLToPath(dir));
+        const text = files.filter((file) => REFERRER.test(file)).map((file) => readFileSync(file, 'utf8')).join('\n');
+        const unnamed = files.filter(
+          (file) => /[\\/]_astro[\\/][^\\/]+$/.test(file) && IMAGE.test(file) && !isNamed(basename(file), text)
+        );
+        if (unnamed.length === 0) return;
+        const sources = filesIn(SOURCES).filter((file) => IMAGE.test(file));
+        for (const file of unnamed) {
+          const { size } = statSync(file);
+          const bytes = readFileSync(file);
+          if (!sources.some((source) => statSync(source).size === size && readFileSync(source).equals(bytes))) continue;
+          rmSync(file);
+          logger.info(`removed ${basename(file)}: no page shows it`);
+        }
+      },
+    },
+  };
+}

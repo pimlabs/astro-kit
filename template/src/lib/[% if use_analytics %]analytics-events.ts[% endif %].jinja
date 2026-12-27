@@ -1,0 +1,57 @@
+/**
+ * The event catalogue: every action this site reports, and where it fires.
+ *
+ * This file imports nothing, on purpose. scripts/check-analytics-events.mjs
+ * imports it directly under bun, and the admin bundles it to draw one checkbox
+ * per event; a single Astro-specific import here turns both into an error
+ * nobody can read. It carries no ids and no provider names, so it is safe to
+ * ship to the client.
+ *
+ * Adding a dispatch means adding its entry in the same commit, and the same
+ * name to src/data/analytics.json. The check fails the build when the code
+ * fires an event this list does not name, or this list names one nothing fires.
+ */
+
+export interface AnalyticsEventDefinition {
+  /** The exact string passed to track(). Starts with a letter, then letters, digits or underscores, 40 characters at most. */
+  name: string;
+  /** The checkbox label in the admin. Owner-facing, sentence case. */
+  label: string;
+  /** Where it fires, written for the owner, ending in a full stop. */
+  firedFrom: string;
+  /** True when the dispatch lives in markup that only renders with analytics on. */
+  gated?: boolean;
+}
+
+export const ANALYTICS_EVENTS: readonly AnalyticsEventDefinition[] = [
+  {
+    name: 'consent_accept',
+    label: 'Cookie banner accepted',
+    firedFrom: 'Fires when someone presses Accept on the cookie banner.',
+    gated: true,
+  },
+  {
+    name: 'cta_click',
+    label: 'Call to action clicked',
+    firedFrom: 'Fires when someone clicks the main call to action in the header or on the home page.',
+  },
+  {
+    name: 'email_click',
+    label: 'Email address clicked',
+    firedFrom: 'Fires when someone clicks the email address in the footer or on the Contact page.',
+  },
+[%- if use_web3forms %]
+  {
+    name: 'contact_form_submit',
+    label: 'Contact form sent',
+    firedFrom: 'Fires when the Contact page form is sent successfully.',
+  },
+[%- endif %]
+[%- if use_whatsapp %]
+  {
+    name: 'whatsapp_click',
+    label: 'WhatsApp button clicked',
+    firedFrom: 'Fires when someone opens a WhatsApp chat from the floating button or from a button on a page.',
+  },
+[%- endif %]
+];

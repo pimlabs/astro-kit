@@ -1,0 +1,159 @@
+---
+/**
+ * Rendered Markdown, passed in the default slot. Tailwind's preflight strips
+ * every heading and list style, so this puts them back.
+ *
+ * Three things change in the HTML. A `# Heading` becomes an <h2>, because the page
+ * prints the one <h1>: the admin's menu does not offer that level, but its editor
+ * keeps one that is pasted, and two <h1> fail scripts/check-dist-seo.mjs. A table
+ * gets a frame, so a wide one scrolls inside itself on a phone. A photo says how wide
+ * it is shown: Astro writes its own width there, and a browser on a wide screen then
+ * downloads the largest size for a column of text.
+ */
+interface Props {
+  /** A line above every section, for a document that is looked things up in. */
+  ruled?: boolean;
+}
+
+const { ruled = false } = Astro.props;
+
+const TEXT_WIDTH = 640; // --container-text, in pixels
+
+const html = (await Astro.slots.render('default'))
+  .replace(/<(\/?)h1(?=[\s>])/gi, '<$1h2')
+  .replace(/<table(?=[\s>])/gi, '<div class="table-frame" tabindex="0"><table')
+  .replace(/<\/table>/gi, '</table></div>')
+  // Inside a real tag only: a code sample may show the same attribute as text.
+  .replace(/<img\s(?:"[^"]*"|[^">])*>/g, (tag) =>
+    tag.replace(/ sizes="\(min-width: (\d+)px\) \1px, 100vw"/, (own, width) =>
+      Number(width) > TEXT_WIDTH ? ' sizes="(min-width: 42rem) 40rem, 100vw"' : own
+    )
+  );
+---
+
+<div class:list={['prose max-w-text', ruled && 'ruled']} set:html={html} />
+
+<style>
+  .prose :global(h2) {
+    margin-top: 3rem;
+    margin-bottom: 1rem;
+    font-family: var(--font-display);
+    font-size: var(--text-heading);
+    line-height: var(--text-heading--line-height);
+    letter-spacing: var(--text-heading--letter-spacing);
+  }
+
+  .ruled :global(h2) {
+    padding-top: 2rem;
+    border-top: 1px solid var(--color-border);
+  }
+
+  /* The first heading has nothing above it to be ruled off from. */
+  .prose :global(h2:first-child) {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+  }
+
+  .prose :global(:is(h3, h4)) {
+    margin-top: 2rem;
+    margin-bottom: 0.75rem;
+    font-family: var(--font-display);
+    font-size: var(--text-title);
+    line-height: var(--text-title--line-height);
+  }
+
+  .prose :global(p),
+  .prose :global(li) {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--color-muted);
+  }
+
+  .prose :global(p) {
+    margin-bottom: var(--spacing-paragraph);
+  }
+
+  .prose :global(ul),
+  .prose :global(ol) {
+    margin-bottom: var(--spacing-paragraph);
+    padding-left: 1.5rem;
+  }
+
+  .prose :global(ul) {
+    list-style-type: disc;
+  }
+
+  .prose :global(ol) {
+    list-style-type: decimal;
+  }
+
+  .prose :global(li) {
+    margin-bottom: 0.5rem;
+  }
+
+  .prose :global(li > ul),
+  .prose :global(li > ol) {
+    margin-top: 0.5rem;
+    margin-bottom: 0;
+  }
+
+  .prose :global(strong) {
+    color: var(--color-foreground);
+    font-weight: 600;
+  }
+
+  .prose :global(a) {
+    color: var(--color-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    word-break: break-word;
+  }
+
+  .prose :global(a:hover) {
+    color: var(--color-accent-hover);
+  }
+
+  .prose :global(hr) {
+    margin-block: 2rem;
+    border: none;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .prose :global(blockquote) {
+    margin-bottom: var(--spacing-paragraph);
+    padding-left: 1rem;
+    border-left: 2px solid var(--color-border);
+    color: var(--color-muted);
+  }
+
+  .prose :global(img) {
+    margin-block: 2rem;
+    height: auto;
+    max-width: 100%;
+  }
+
+  .prose :global(.table-frame) {
+    margin-bottom: var(--spacing-paragraph);
+    overflow-x: auto;
+  }
+
+  .prose :global(table) {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-small);
+    line-height: var(--text-small--line-height);
+  }
+
+  .prose :global(:is(th, td)) {
+    min-width: 8rem;
+    padding: 0.75rem;
+    border: 1px solid var(--color-border);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .prose :global(th) {
+    background-color: var(--color-surface);
+  }
+</style>

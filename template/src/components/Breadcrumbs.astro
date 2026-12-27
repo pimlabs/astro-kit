@@ -1,0 +1,42 @@
+---
+/**
+ * The trail above a page heading, for a page below another one:
+ *
+ *   const crumbs = [
+ *     { label: UI.nav.home, href: '/' },
+ *     { label: 'Articles', href: '/articles/' },
+ *     { label: article.title, href: `/articles/${article.id}/` },
+ *   ];
+ *   <Layout crumbs={crumbs}> ... <Breadcrumbs items={crumbs} />
+ *
+ * The last item is this page and is printed as text. Give <Layout> the same
+ * list, so the page and its structured data say the same thing.
+ */
+import type { Crumb } from '../lib/seo';
+import { UI } from '../lib/ui';
+
+export interface Props {
+  items: readonly Crumb[];
+}
+
+const { items } = Astro.props;
+---
+
+<nav aria-label={UI.breadcrumbs}>
+  <ol class="flex flex-wrap gap-x-2 text-small text-muted">
+    {
+      items.map((item, index) =>
+        index === items.length - 1 ? (
+          <li aria-current="page">{item.label}</li>
+        ) : (
+          <li class="flex gap-x-2">
+            <a href={item.href} class="focus-ring text-foreground underline underline-offset-4">
+              {item.label}
+            </a>
+            <span aria-hidden="true">/</span>
+          </li>
+        )
+      )
+    }
+  </ol>
+</nav>

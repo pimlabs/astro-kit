@@ -1,0 +1,82 @@
+// What the form and the list of articles have on top of Keystatic. Nothing here
+// changes a stored value. The look is in admin.css.
+//
+//   import { newestArticlesFirst, outlined } from '../../src/kit/admin-article';
+import { Fragment, createElement as h, type ReactElement } from 'react';
+import { readingMinutes } from './blog';
+
+/** Written in by Vite (astro.config.mjs). Not there when bun reads the config. */
+declare const __ARTICLE_ORDER__: string[] | undefined;
+
+const places = new Map((typeof __ARTICLE_ORDER__ === 'undefined' ? [] : __ARTICLE_ORDER__).map((slug, index) => [slug, index]));
+
+/**
+ * For `parseSlugForSort` of the collection. An article that is not on the site, or
+ * was not at the last build, has no place: it comes first. A changed date counts
+ * from the next build.
+ */
+export const newestArticlesFirst = (slug: string): number => places.get(slug) ?? -1;
+
+/** The part of the editor's document that the outline reads. */
+interface EditorState {
+  doc: {
+    textBetween(from: number, to: number, block: string): string;
+    content: { size: number };
+    descendants(visit: (node: { type: { name: string }; attrs: { level?: number }; textContent: string }) => boolean): void;
+  };
+}
+
+function readEditor({ doc }: EditorState) {
+  const headings: { level: number; text: string }[] = [];
+  doc.descendants((node) => {
+    if (node.type.name === 'heading') headings.push({ level: node.attrs.level ?? 2, text: node.textContent });
+    return node.type.name !== 'heading';
+  });
+  return { text: doc.textBetween(0, doc.content.size, ' '), headings };
+}
+
+const goToHeading = (index: number) =>
+  document
+    .querySelectorAll('[contenteditable="true"] :is(h1, h2, h3, h4, h5, h6)')
+    [index]?.scrollIntoView({ block: 'center' });
+
+interface OutlineTexts {
+  summary(words: number, minutes: number, headings: number): string;
+  emptyHeading: string;
+  /** Under the outline, because Keystatic shows no description beside an editor. Empty: no line. */
+  photos: string;
+}
+
+const TEXTS: OutlineTexts = {
+  summary: (words, minutes, headings) => `${words} words, about ${minutes} min read. Outline: ${headings} headings`,
+  emptyHeading: '(empty heading)',
+  photos: 'A photo in the text is saved as it is. Make it smaller than 1 MB first.',
+};
+
+/** Above the body of an entry: how long the text is now, and its headings as links. */
+export function outlined<Field extends { Input: (props: never) => ReactElement | null }>(field: Field, texts: OutlineTexts = TEXTS): Field {
+  const Input = field.Input as unknown as (props: { value: unknown }) => ReactElement | null;
+  const Outlined = (props: { value: EditorState }) => {
+    const { text, headings } = readEditor(props.value);
+    const words = text.split(/\s+/).filter(Boolean).length;
+    return h(
+      Fragment,
+      null,
+      h(
+        'details',
+        { className: 'admin-outline' },
+        h('summary', null, texts.summary(words, readingMinutes(text), headings.length)),
+        h(
+          'ol',
+          null,
+          headings.map(({ level, text: heading }, index) =>
+            h('li', { key: index, 'data-level': level }, h('button', { type: 'button', onClick: () => goToHeading(index) }, heading || texts.emptyHeading))
+          )
+        )
+      ),
+      texts.photos && h('p', { className: 'admin-photo-note' }, texts.photos),
+      h(Input, props)
+    );
+  };
+  return { ...field, Input: Outlined } as unknown as Field;
+}

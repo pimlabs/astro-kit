@@ -1,0 +1,124 @@
+---
+/**
+ * The site footer. Every block renders only when its data is set, so an empty
+ * site setting leaves no empty heading behind: statement, address lines,
+ * email, phone, social links, navigation, legal links and the copyright.
+ *
+ * Contact details and social links come from SITE_SETTINGS, the one source the
+ * JSON-LD graph reads too, so the footer and the structured data cannot say
+ * two different things. A social entry with no icon shows its text label.
+ *
+ * The email link carries `data-track="email_click"` whether or not analytics
+ * is on: without the listener it does nothing, and turning analytics on later
+ * needs no edit here.
+ */
+import { Icon } from 'astro-icon/components';
+import Container from './Container.astro';
+import { FOOTER_NAV, LEGAL_NAV } from '../lib/nav';
+import { SITE_NAME } from '../lib/seo';
+import { SITE_SETTINGS } from '../lib/site-settings';
+import { UI } from '../lib/ui';
+
+const { identity, contact, address, social } = SITE_SETTINGS;
+const hasContact = Boolean(contact.email || contact.phone || address.lines.length > 0);
+// Build year, so the line does not go stale every January.
+const year = new Date().getFullYear();
+---
+
+<footer class="border-t border-border bg-surface text-foreground">
+  <Container class="py-12 md:py-16">
+    <div class="grid gap-10 md:grid-cols-3">
+      <div>
+        <a href="/" class="focus-ring text-title text-foreground no-underline">{SITE_NAME}</a>
+        {identity.statement && <p class="mt-4 max-w-text text-body text-muted">{identity.statement}</p>}
+      </div>
+
+      {
+        hasContact && (
+          <div>
+            <h2 class="text-small text-muted">{UI.footer.contact}</h2>
+            {address.lines.length > 0 && (
+              <address class="mt-4 text-body not-italic">
+                {address.lines.map((line) => (
+                  <span class="block">{line}</span>
+                ))}
+              </address>
+            )}
+            <ul class="mt-4 flex flex-col gap-2 text-body">
+              {contact.email && (
+                <li>
+                  <a
+                    href={`mailto:${contact.email}`}
+                    data-track="email_click"
+                    data-track-placement="footer"
+                    class="focus-ring text-accent"
+                  >
+                    {contact.email}
+                  </a>
+                </li>
+              )}
+              {contact.phone && (
+                <li>
+                  <a href={`tel:${contact.phone.replace(/[^+\d]/g, '')}`} class="focus-ring text-accent">
+                    {contact.phone}
+                  </a>
+                </li>
+              )}
+            </ul>
+          </div>
+        )
+      }
+
+      <div class="flex flex-col gap-8">
+        <nav aria-label={SITE_NAME}>
+          <ul class="flex flex-col gap-2 text-body">
+            {FOOTER_NAV.map((item) => (
+              <li>
+                <a href={item.href} class="focus-ring text-foreground">
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        {
+          social.length > 0 && (
+            <div>
+              <h2 class="text-small text-muted">{UI.footer.follow}</h2>
+              <ul class="mt-4 flex flex-wrap items-center gap-4">
+                {social.map((entry) => (
+                  <li>
+                    <a
+                      href={entry.url}
+                      rel="noopener"
+                      aria-label={entry.label}
+                      class="focus-ring inline-flex items-center text-body text-foreground"
+                    >
+                      {entry.icon ? <Icon name={entry.icon} class="size-6" aria-hidden="true" /> : entry.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        }
+      </div>
+    </div>
+
+    <div class="mt-12 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-border pt-6 text-small text-muted">
+      <nav aria-label={UI.footer.legal}>
+        <ul class="flex flex-wrap gap-x-6 gap-y-2">
+          {LEGAL_NAV.map((item) => (
+            <li>
+              <a href={item.href} class="focus-ring text-muted underline">
+                {item.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <p class="md:ml-auto">&copy; {year} {identity.legalName || identity.name}. {UI.footer.rights}</p>
+    </div>
+  </Container>
+</footer>

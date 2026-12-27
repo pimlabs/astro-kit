@@ -1,0 +1,204 @@
+---
+paths:
+  - "src/kit/**"
+  - "src/data/analytics.json"
+  - "src/components/**/Analytics.astro"
+  - "src/components/**/ConsentBanner.astro"
+  - "src/lib/analytics*.ts"
+  - "scripts/check-analytics-events.mjs"
+  - ".github/workflows/**"
+---
+
+# Analytics and consent
+
+Read this before touching analytics, the consent banner, or anything that
+reports an event. Managed by astro-kit.
+
+Which trackers run, if any, is the owner's decision. Build the consent-gated
+component and leave every id unset until a provider is named, so the site
+launches with zero analytics bytes. Whatever gets named goes behind the same
+gate.
+
+---
+
+## Every provider script is `is:inline`
+
+This is the rule that makes the gate real. A bundled, Vite-processed
+`<script>` is hoisted into a shared chunk that ships regardless of which page
+conditionally rendered it, so gating one with a JS `if` would not actually gate
+it. `is:inline` keeps each script exactly where the Astro conditional put it:
+present in `dist/` only on the build where its id was set.
+
+A consent gate around a bundled script gates nothing, and nothing warns about it.
+
+## A configured id is the only on switch
+
+There is no separate enable flag anywhere, which is what makes it impossible for
+two sources to disagree about whether a provider runs. Empty, unset or
+whitespace-only is off, and off means the build emits no provider bytes at all
+rather than a script that loads and stays quiet. `${{ vars.X }}` in a workflow is
+the empty string when `X` does not exist, so unset and emptied behave the same.
+
+One function decides whether anything renders: no provider script, no consent
+bootstrap, and no banner. Asking for consent to set cookies that nothing will
+ever set is a dark pattern in reverse.
+
+Verify it on a build where nothing is configured:
+
+```bash
+bun run build && grep -rl "googletagmanager\|clarity\.ms\|__[[ event_prefix ]]Consent" dist/
+```
+
+It should print nothing. CI runs the same check.
+
+The ids are environment variables, not admin fields: they identify an external
+account and can differ between environments, like the canonical origin.
+
+## Two suppressions, both subtractive only
+
+The off switch and the dev switch can never supply an id and never turn a
+provider on.
+
+- `[[ env_prefix ]]ANALYTICS_OFF` is what CI sets on every branch but `main`, so a preview at
+  `*.workers.dev` never reports into the owner's real property. CI then greps
+  the preview build for every configured id.
+- Analytics is suppressed automatically whenever `import.meta.env.DEV` is true.
+  A dev-only variable lifts that. It exists because a developer with real ids in
+  their own `.env` would otherwise send localhost pageviews into production the
+  moment they accepted the banner.
+
+Both short-circuit before any id resolves.
+
+## Only resolved primitives go through `define:vars`
+
+The id strings, the derived consent version, the storage names, the disabled
+event list. **Never the parsed settings object.** Passing that wholesale prints
+its field names into the HTML of a site that has analytics switched off, which is
+exactly the leak CI scans for.
+
+## Consent Mode v2, denied before gtag.js is even requested
+
+```js
+gtag('consent', 'default', {
+  ad_storage: 'denied',
+  ad_user_data: 'denied',
+  ad_personalization: 'denied',
+  analytics_storage: 'denied',
+});
+```
+
+This call happens before gtag.js is requested, so the very first ping gtag.js
+could send already carries "denied".
+
+**The GA4 and GTM loaders are armed from inside the bootstrap, and only while the
+stored decision is not `denied`.** A first-time visitor gets them with every
+signal denied. A visitor who rejected never has `gtag.js` or `gtm.js` requested.
+Grant updates `analytics_storage` alone.
+
+**Clarity and Meta Pixel get no such mode.** Neither offers "load but stay
+quiet", so neither is requested at all until consent is granted. The providers
+are gated differently for that reason, and the asymmetry is deliberate.
+
+## The consent record is JSON, not a bare string
+
+```
+[[ event_prefix ]]-consent = {"v":<version>,"c":"granted"|"denied","t":<epoch ms>}
+```
+
+The two extra fields make the record expirable and invalidatable, which a bare
+`"granted"` could not be: a choice made once would otherwise stand forever, and
+keep standing after the provider list changed underneath it.
+
+Anything that does not parse as that shape reads as "no decision yet" and the
+banner asks again. Re-asking is a mild annoyance, while honouring an unreadable
+record is consent the visitor never gave.
+
+`window.__[[ event_prefix ]]Consent` with `.grant()`, `.deny()` and `.getDecision()` is the
+seam the banner calls into. The bootstrap is in `<head>` and the banner's script
+is at the end of `<body>`, so the seam always exists by the time the banner runs.
+`getDecision()` exists so the banner never parses the record itself: the format,
+its version and its expiry are read in exactly one place.
+
+**The `[[ event_prefix ]]` prefix is permanent.** Renaming it after launch discards every
+stored decision.
+
+If the head bootstrap re-applies a stored consent on later page loads, it must
+grant exactly what the banner asked for. A looser copy silently raises consent
+from the second page onward, and testing one page never shows it.
+
+## The banner renders after the footer, never in `<head>`
+
+A `<div>` and a `<button>` are not valid in `<head>`. A parser in "in head" mode
+hits the `<div>`, implicitly closes head, and reprocesses the whole block at the
+very front of `<body>`, ahead of the skip link, which is supposed to be the first
+tab stop on every page. A first-time visitor then gets Reject and Accept as tab
+stops one and two.
+
+Scripts are valid in `<head>` and stay there. The banner's markup goes after the
+footer. One gate decides both.
+
+## Nothing is sent while consent is not granted, and the check is ours
+
+```js
+function track(name, params) {
+  if (!name) return;
+  if (consentState !== 'granted') return;
+  if (disabledEvents.indexOf(name) !== -1) return;
+  if (window.gtag) window.gtag('event', name, params || {});
+  if (window.clarity) window.clarity('event', name);
+}
+```
+
+Relying on gtag.js to drop events under a denied `analytics_storage` is an
+assumption about someone else's library, not something the site enforces. Its
+visible cost was a `consent_reject` event fired through gtag at the moment the
+visitor said no. Now the call is never made.
+
+**The Reject button carries no `data-track` attribute.** Rejecting analytics must
+not itself be analytics. Accept does carry one, and it still records, because the
+banner's own click handler runs on the button in the target phase and grants
+consent before the event bubbles to the document listener.
+
+## One fan-out point for every conversion
+
+```js
+document.addEventListener('click', function (event) {
+  var el = event.target.closest('[data-track]');
+  if (!el) return;
+  var name = el.getAttribute('data-track');
+  // data-track-foo-bar="x" becomes params.foo_bar = "x"
+  track(name, params);
+});
+
+window.addEventListener('[[ event_prefix ]]:track', function (event) {
+  var detail = event.detail || {};
+  track(detail.name, detail.params);
+});
+```
+
+A click on any `[data-track]` element reports itself, with `data-track-*`
+attributes becoming params. A component whose real success is a state change with
+no DOM click to delegate dispatches `[[ event_prefix ]]:track` instead. Both paths converge
+on one `track()`, so the consent check and the disabled-event check exist once.
+
+Every event is named in `src/lib/analytics-events.ts`, a catalogue that imports
+nothing. `scripts/check-analytics-events.mjs` fails the build when the code fires
+an event the catalogue does not list, lists one the code never fires, or holds a
+name GA4 would reject. It finds events in `data-track="..."`, in
+`data-track={'...'}`, in a `track: '...'` prop on a page's action list, and in a
+`[[ event_prefix ]]:track` dispatch. Adding a dispatch means adding its entry in the same
+commit.
+
+## The cookie policy has to match what the site actually sets
+
+A static site on Workers sets no cookies of its own. With no provider configured
+it sets none at all, and a banner would be the dark pattern above.
+
+So the cookie and privacy text, which the owner supplies, describes the
+providers actually configured and nothing else. When a provider is added, the
+policy text changes in the same release. An agent never drafts or edits that
+text; a mismatch goes to the owner.
+
+Consent lowers the numbers. A site that tracked everyone before will record
+less traffic and attribution once it asks first; tell the owner before cutover,
+not after the first monthly report.

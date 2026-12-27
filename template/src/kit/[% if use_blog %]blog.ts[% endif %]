@@ -1,0 +1,109 @@
+// The rules of the blog: which articles are on the site, in what order, and what
+// goes with what. Pure, and it imports nothing, so the site, the admin and bun
+// test read the same rules. src/lib/articles.ts applies them to the content.
+
+/** The one list of article states: the admin offers it and the site reads it. */
+export const ARTICLE_STATUSES = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'published', label: 'Published' },
+  { value: 'archived', label: 'Archived' },
+] as const;
+
+/**
+ * A slug: words of lowercase letters and digits, joined by one hyphen or underscore. A `?` or
+ * a `#` breaks every link to the page, and `/blog/News/` and `/blog/news/` are two addresses.
+ */
+export const SLUG = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
+
+/** The calendar day in a time zone, as YYYY-MM-DD. */
+export function today(timeZone: string, now = new Date()): string {
+  // Swedish writes a date the way ISO does.
+  return new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+/** On the site: published, with a date that has come. `publishDate` starts with YYYY-MM-DD. */
+export function isLive(article: { status?: string | null; publishDate?: string | null }, day: string): boolean {
+  return article.status === 'published' && !!article.publishDate && article.publishDate.slice(0, 10) <= day;
+}
+
+/** Newest first. Two articles of one day stand in the order of their slugs, so a build never shuffles them. */
+export function newestFirst(a: { publishDate: string; slug: string }, b: { publishDate: string; slug: string }): number {
+  return b.publishDate.localeCompare(a.publishDate) || a.slug.localeCompare(b.slug);
+}
+
+interface ListPage<T> {
+  number: number;
+  /** How many pages the list has. */
+  total: number;
+  items: T[];
+}
+
+/** At least one page, so that an empty list still has an address. */
+export function paginate<T>(items: readonly T[], size: number): ListPage<T>[] {
+  const total = Math.max(1, Math.ceil(items.length / size));
+  return Array.from({ length: total }, (_, index) => ({
+    number: index + 1,
+    total,
+    items: items.slice(index * size, (index + 1) * size),
+  }));
+}
+
+/** Up to `limit` others: the ones that share most tags first, then the same category, then the newest. */
+export function relatedTo<T extends { slug: string; category: string | null; tags: readonly string[] }>(
+  article: T,
+  all: readonly T[],
+  limit: number
+): T[] {
+  const score = (other: T) =>
+    2 * other.tags.filter((tag) => article.tags.includes(tag)).length +
+    Number(article.category !== null && other.category === article.category);
+  // The sort is stable, so articles that match equally well keep the order of `all`.
+  return all
+    .filter((other) => other.slug !== article.slug)
+    .sort((a, b) => score(b) - score(a))
+    .slice(0, limit);
+}
+
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/** The character a reference such as `&#x20;` or `&amp;` stands for, or undefined when it stands for none. */
+function referenced(name: string): string | undefined {
+  if (!name.startsWith('#')) return NAMED[name];
+  const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : undefined;
+}
+
+/** The words of a Markdown text, without its marks, addresses, pictures and headings. */
+export function plainText(markdown: string): string {
+  // The editor puts a backslash before a character that could be a mark, and writes a space at
+  // the end of a paragraph as `&#x20;`. Such a character is set aside, so that `2 \* 3 \* 4`
+  // keeps its stars and `\&amp;` stays the text that was typed.
+  const held: string[] = [];
+  const hold = (character: string) => `\u0000${held.push(character) - 1}\u0000`;
+  return markdown
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/^```[\s\S]*?^```/gm, ' ')
+    .replace(/\\$/gm, '')
+    .replace(/\\([^\w\s]|_)/g, (_match, character: string) => hold(character))
+    .replace(/&(#x[\da-f]{1,6}|#\d{1,7}|[a-z]+);/gi, (reference, name: string) => {
+      const character = referenced(name);
+      if (character === undefined) return reference;
+      return /\s/.test(character) ? ' ' : hold(character);
+    })
+    .replace(/^#{1,6} .*$/gm, ' ')
+    .replace(/^\s*\|.*\|\s*$/gm, ' ')
+    .replace(/!\[(?:[^\]]*)\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<\/?[a-z][^>]*>/gi, ' ')
+    .replace(/^\s*(?:[-*+>]|\d+\.)\s+/gm, '')
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/(?<![\w*])[*_](?=\S)|(?<=\S)[*_](?![\w*])/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\u0000(\d+)\u0000/g, (_match, index: string) => held[Number(index)] ?? '');
+}
+
+/** At 200 words a minute, and never less than one. */
+export function readingMinutes(text: string): number {
+  return Math.max(1, Math.ceil(text.split(/\s+/).filter(Boolean).length / 200));
+}

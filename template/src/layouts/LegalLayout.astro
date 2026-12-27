@@ -1,0 +1,56 @@
+---
+/**
+ * Shell and typography for the legal documents (privacy, terms).
+ *
+ * Renders the visible heading and "last updated" line from the entry's
+ * frontmatter, then the Markdown body passed in the default slot.
+ *
+ * NO `title` IS PASSED TO <Layout>. The search title comes from ROUTE_SEO, so
+ * the visible heading (the entry's own title) and the <title> tag stay
+ * separate: overriding it here would silently replace the string the route
+ * table chose.
+ *
+ * The page's only <h1> is the entry title: Prose prints a `# Heading` of the
+ * body as an <h2>.
+ *
+ * A draft renders noindex with a visible notice, and draftRoutes() keeps it
+ * out of the sitemap and llms.txt.
+ */
+import Button from '../components/Button.astro';
+import Prose from '../components/Prose.astro';
+import Section from '../components/Section.astro';
+import Layout from './Layout.astro';
+import { UI, formatDate } from '../lib/ui';
+
+interface Props {
+  title: string;
+  lastUpdated?: string | null;
+  draft?: boolean;
+}
+
+const { title, lastUpdated, draft = false } = Astro.props;
+---
+
+<Layout noindex={draft}>
+  <Section id="legal-hero" space="tight" aria-labelledby="legal-heading">
+    <div class="max-w-text">
+      <h1 id="legal-heading" class="text-display">{title}</h1>
+      {
+        lastUpdated && (
+          <p class="mt-4 text-small text-muted">
+            {UI.legal.lastUpdated} <time datetime={lastUpdated}>{formatDate(lastUpdated)}</time>
+          </p>
+        )
+      }
+      {draft && <p class="mt-4 border border-border bg-surface p-4 text-body" role="note">{UI.legal.draftNotice}</p>}
+    </div>
+  </Section>
+
+  <Section id="legal-content" space="tight">
+    <Prose ruled><slot /></Prose>
+  </Section>
+
+  <Section id="legal-back" space="tight">
+    <Button href="/" variant="quiet">{UI.legal.backHome}</Button>
+  </Section>
+</Layout>
