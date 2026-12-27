@@ -47,7 +47,6 @@ With `--defaults` or `--set`, a failed check stops the command. In an interactiv
 | message | meaning | fix |
 |---|---|---|
 | `usage: astro-kit new <dir> [--set key=value] [--defaults] [--kit <path\|url>]` | no directory, or more than one | give exactly one directory |
-| `git commit ... failed in <dir>: Author identity unknown` | git does not know your name and email, so `new` could not make the first commit; the files are already written | set `git config --global user.name` and `user.email`, delete the new folder, run `new` again |
 | `target exists and is not empty: s1` | the directory has files, or is a file | pick a new name or an empty directory |
 | `git does not know your name and email, and 'new' makes a commit. Nothing was written. ...` | `new` needs a git identity for its commit | run the two `git config --global` lines the message shows, then the same command again |
 | `git commit ... failed in <dir>: ...`, then `The files of <dir> were removed again.` | git refused the first commit, for example because it could not sign it or a global hook failed | fix what git says, then run the same command again |
