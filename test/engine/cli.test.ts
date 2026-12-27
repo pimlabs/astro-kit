@@ -606,7 +606,7 @@ describe('release', () => {
     commit(k, 'note');
     const r = kit(k, ['release', 'minor'], { ASTRO_KIT_SKIP_TESTS: '1' });
     expect(r.code).toBe(0);
-    expect(r.out).toContain('git push origin HEAD v0.2.0');
+    expect(r.out).toContain('git push --atomic origin HEAD v0.2.0');
     const today = new Date();
     const d = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     expect(read(k, 'CHANGELOG.md')).toBe(`# Changelog\n\n## Unreleased\n\n## v0.2.0 (${d})\n\n- Added a thing.\n\n## v0.1.0 (2026-01-01)\n\nFirst.\n`);
@@ -629,6 +629,23 @@ describe('release', () => {
     expect(r.code).toBe(0);
     expect(sh(remote, 'git', 'tag', '--list')).toContain('v0.1.1');
     expect(sh(remote, 'git', 'log', '--format=%s', '-1', 'main')).toBe('Release v0.1.1');
+  });
+
+  test('--push sends no tag when origin refuses main', () => {
+    const k = makeKit();
+    const remote = tmp();
+    sh(remote, 'git', 'init', '-q', '--bare');
+    sh(k, 'git', 'remote', 'add', 'origin', remote);
+    sh(k, 'git', 'push', '-q', 'origin', 'main', 'v0.1.0');
+    // Refuses per ref, as branch protection does; a pre-receive hook would refuse the whole push by itself.
+    put(remote, { 'hooks/update': '#!/bin/sh\n[ "$1" != refs/heads/main ]\n' });
+    chmodSync(join(remote, 'hooks/update'), 0o755);
+    put(k, { 'CHANGELOG.md': '# Changelog\n\n## Unreleased\n\n- Fix.\n' });
+    commit(k, 'note');
+    const r = kit(k, ['release', 'patch', '--push'], { ASTRO_KIT_SKIP_TESTS: '1' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('git push');
+    expect(sh(remote, 'git', 'tag', '--list')).toBe('v0.1.0');
   });
 
   test('without a git identity it leaves the tree clean', () => {

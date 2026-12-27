@@ -7,6 +7,7 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 ## Unreleased
 
 - `astro-kit new` asks git for your name and email before it writes anything, and says how to set them. When a later step fails, such as a signed commit, it removes the files it wrote, so the same command can run again. It used to leave a full folder that refused every retry. `release` checks the name and email first too.
+- `astro-kit release --push` pushes the commit and the tag together or not at all. Where `main` is protected, the tag used to land alone, and sites could update to a release that was never merged.
 
 ## v0.14.0 (2026-12-27)
 

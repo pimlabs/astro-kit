@@ -99,7 +99,7 @@ Not errors, but often mistaken for one:
 | `the '## Unreleased' section of CHANGELOG.md is empty; add a line first` | nothing to release | add a line describing the change |
 | `tests failed; nothing was released` | `bun test ./test` failed | fix the tests; no commit or tag was made |
 
-After a release without `--push`, sites cannot see it. The message says so and prints the `git push origin HEAD <tag>` to run.
+After a release without `--push`, sites cannot see it. The message says so and prints the `git push --atomic origin HEAD <tag>` to run.
 
 ## Problems inside a site
 

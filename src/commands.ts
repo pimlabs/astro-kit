@@ -487,13 +487,14 @@ export async function cmdRelease(f: Flags, cwd: string) {
   await git(root, 'tag', '-a', next, '-m', next);
   info(`released ${next} (was ${current})`);
   if (f.push) {
-    await git(root, 'push', '-q', 'origin', 'HEAD', next);
+    // Atomic: where main is protected, the tag alone would still land, and sites read tags.
+    await git(root, 'push', '-q', '--atomic', 'origin', 'HEAD', next);
     info(`pushed ${next} to ${origin}`);
   } else if (origin) {
     // Sites read the kit from origin, so an unpushed tag is invisible to new, adopt and update.
-    info(`not pushed; sites will not see ${next} until: git push origin HEAD ${next}`);
+    info(`not pushed; sites will not see ${next} until: git push --atomic origin HEAD ${next}`);
   } else {
-    info(`not pushed. To publish: git push origin HEAD ${next}`);
+    info(`not pushed. To publish: git push --atomic origin HEAD ${next}`);
   }
 }
 

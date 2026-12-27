@@ -111,7 +111,7 @@ bun test v1.4.5 (...)
  0 fail
 ...
 astro-kit: released v0.7.0 (was v0.6.0)
-astro-kit: not pushed; sites will not see v0.7.0 until: git push origin HEAD v0.7.0
+astro-kit: not pushed; sites will not see v0.7.0 until: git push --atomic origin HEAD v0.7.0
 ```
 
 The versions here come from a test run and will differ for you. `release` runs the tests, moves the `## Unreleased` lines under `## vX.Y.Z (YYYY-MM-DD)`, leaves an empty `## Unreleased`, commits `Release vX.Y.Z`, and creates an annotated tag. It works on any branch, and it reads the current version from local tags, hence the fetch. Ignore its last line: on this route nobody pushes a tag.
@@ -137,7 +137,7 @@ Then:
 
 Sites see `v0.7.0` once that tag exists. GitHub creates a lightweight tag, which the engine reads the same as an annotated one: it lists tags with `git ls-remote --tags --refs` and fetches one with `git clone --branch <tag>`. Afterwards, run `git pull --ff-only` in the laptop checkout that the installed CLI and skill point at.
 
-The laptop alternative, `astro-kit release <level> --push` on an up-to-date `main`, still commits, tags and pushes `main` and the tag in one step, without a pull request. It needs a clone where `.githooks/` is not enabled and a `main` that GitHub does not protect, so it does not work on `pimlabs/astro-kit`, where `main` is protected.
+The laptop alternative, `astro-kit release <level> --push` on an up-to-date `main`, still commits, tags and pushes `main` and the tag in one step, without a pull request. It needs a clone where `.githooks/` is not enabled and a `main` that GitHub does not protect, so never use it on `pimlabs/astro-kit`: GitHub refuses the push to `main`, and the push is atomic, so the tag does not land either. The release commit and the tag then exist only in your clone.
 
 ### 8. Update the sites, one at a time
 
