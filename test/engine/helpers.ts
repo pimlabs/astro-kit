@@ -36,7 +36,7 @@ export function sh(cwd: string, ...cmd: string[]): string {
 }
 
 export type Run = { code: number; out: string };
-export function kit(cwd: string, args: string[], env: Record<string, string> = {}): Run {
+export function kit(cwd: string, args: string[], env: Record<string, string | undefined> = {}): Run {
   const r = Bun.spawnSync(['bun', BIN, ...args], { cwd, env: { ...ENV, ...env }, stdin: 'ignore' });
   return { code: r.exitCode ?? -1, out: r.stdout.toString() + r.stderr.toString() };
 }
@@ -52,6 +52,17 @@ export function put(dir: string, files: Record<string, string | null>) {
     }
   }
 }
+
+/** For kit(): git with no name or email, which must not guess one from the host either. */
+export const NO_IDENTITY = {
+  GIT_AUTHOR_NAME: undefined,
+  GIT_AUTHOR_EMAIL: undefined,
+  GIT_COMMITTER_NAME: undefined,
+  GIT_COMMITTER_EMAIL: undefined,
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'user.useConfigOnly',
+  GIT_CONFIG_VALUE_0: 'true',
+};
 
 export const read = (dir: string, p: string) => readFileSync(join(dir, p), 'utf8');
 export const exists = (dir: string, p: string) => existsSync(join(dir, p));

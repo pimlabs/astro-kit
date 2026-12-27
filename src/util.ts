@@ -50,3 +50,16 @@ export async function requireClean(cwd: string) {
   const status = await git(cwd, 'status', '--porcelain');
   if (status !== '') die('working tree is not clean (untracked files count); commit or stash first');
 }
+
+/** Refuse when git has no name or email for a commit in `repo`. Asked in the repo itself: `includeIf` config depends on its path. */
+export async function requireIdentity(repo: string, command: string) {
+  for (const ident of ['GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT']) {
+    const r = await $`git var ${ident}`.cwd(repo).quiet().nothrow();
+    if (r.exitCode === 0) continue;
+    const reason = r.stderr.toString().trim().split('\n').at(-1);
+    die(
+      `git does not know your name and email, and '${command}' makes a commit. Nothing was written. Set them, then run the command again:\n` +
+        `  git config --global user.name "Your Name"\n  git config --global user.email "you@example.com"\n(git said: ${reason})`,
+    );
+  }
+}

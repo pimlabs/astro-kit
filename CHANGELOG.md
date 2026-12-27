@@ -6,6 +6,9 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 
 ## Unreleased
 
+- `astro-kit new` asks git for your name and email before it writes anything, and says how to set them. When a later step fails, such as a signed commit, it removes the files it wrote and nothing else, so the same command can run again. It used to leave a full folder that refused every retry. `release` checks the name and email first too.
+- `astro-kit release --push` pushes the commit and the tag together or not at all. Where `main` is protected, the tag used to land alone, and sites could update to a release that was never merged.
+
 ## v0.14.0 (2026-12-27)
 
 - New question `use_blog`, off by default: a blog at `/blog/` with a Draft, Published or Archived status, a publish date, categories with a page each, tags that pick the related articles, and the forms for them in the admin.
