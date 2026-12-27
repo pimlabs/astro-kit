@@ -23,7 +23,6 @@ site, and nobody has seen them work there. Read this before you rely on one of t
 | item | waits on | notes |
 |---|---|---|
 | Install through npm | a decision | `"private": true` in `package.json` blocks publishing until then. |
-| `new` without a git identity | nothing | It fails at its first commit and leaves a full folder, so a retry is refused. Check for the identity before writing anything. |
 | Guides 06 and 07 from real use | nothing | Collect what the intake runs on real projects found, and revise both guides. |
 | A driver for the whole life of a site | a decision | A proposal, never accepted: commands that say which stage a site is in and run the next step, speed budgets, and generators from an approved spec. None of it is built. |
 

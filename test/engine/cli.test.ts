@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { chmodSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parseFlags } from '../../src/cli.ts';
-import { cleanup, commit, exists, kit, KIT_YML, makeKit, makeSite, NOTES, put, read, release, sh, state, tmp } from './helpers.ts';
+import { cleanup, commit, exists, kit, KIT_YML, makeKit, makeSite, NO_IDENTITY, NOTES, put, read, release, sh, state, tmp } from './helpers.ts';
 import { PROCESS_TEST_MS } from '../process-limit.ts';
 
 setDefaultTimeout(PROCESS_TEST_MS);
@@ -67,6 +67,46 @@ describe('new', () => {
     const parent = tmp();
     put(parent, { 'site/keep.txt': 'x' });
     expect(kit(parent, ['new', 'site', '--defaults', '--kit', k]).code).toBe(1);
+  });
+
+  test('without a git identity it says what to set, writes nothing, and a retry works', () => {
+    const k = makeKit();
+    const parent = tmp();
+    const args = ['new', 'sites/acme', '--defaults', '--kit', k];
+    const r = kit(parent, args, NO_IDENTITY);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('git config --global user.name');
+    expect(r.out).toContain('git config --global user.email');
+    expect(readdirSync(parent)).toEqual([]);
+    expect(kit(parent, args).code).toBe(0);
+  });
+
+  test('takes an identity that the git config gives only to repos in that folder', () => {
+    const k = makeKit();
+    const parent = tmp();
+    const configs = tmp();
+    put(configs, {
+      main: `[user]\n  useConfigOnly = true\n[includeIf "gitdir:${parent}/"]\n  path = ${configs}/work\n`,
+      work: '[user]\n  name = Work\n  email = work@example.invalid\n',
+    });
+    const env = { ...NO_IDENTITY, GIT_CONFIG_COUNT: undefined, GIT_CONFIG_GLOBAL: join(configs, 'main') };
+    expect(kit(parent, ['new', 'site', '--defaults', '--kit', k], env)).toMatchObject({ code: 0 });
+    expect(sh(join(parent, 'site'), 'git', 'log', '--format=%an')).toBe('Work');
+  });
+
+  test('a first commit that fails leaves no files behind, and keeps an empty folder that was there', () => {
+    const k = makeKit();
+    const parent = tmp();
+    mkdirSync(join(parent, 'mine'));
+    const env = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'true', GIT_CONFIG_KEY_1: 'gpg.program', GIT_CONFIG_VALUE_1: 'false' };
+    for (const target of ['mine', 'sites/acme']) {
+      const r = kit(parent, ['new', target, '--defaults', '--kit', k], env);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain('git commit');
+      expect(r.out).toContain(`The files of ${target} were removed again`);
+    }
+    expect(readdirSync(parent)).toEqual(['mine']);
+    expect(readdirSync(join(parent, 'mine'))).toEqual([]);
   });
 
   test('a relative --kit path is stored absolute', () => {
@@ -589,6 +629,16 @@ describe('release', () => {
     expect(r.code).toBe(0);
     expect(sh(remote, 'git', 'tag', '--list')).toContain('v0.1.1');
     expect(sh(remote, 'git', 'log', '--format=%s', '-1', 'main')).toBe('Release v0.1.1');
+  });
+
+  test('without a git identity it leaves the tree clean', () => {
+    const k = makeKit();
+    put(k, { 'CHANGELOG.md': '# Changelog\n\n## Unreleased\n\n- Fix.\n' });
+    commit(k, 'note');
+    const r = kit(k, ['release', 'patch'], { ASTRO_KIT_SKIP_TESTS: '1', ...NO_IDENTITY });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('git config --global user.name');
+    expect(sh(k, 'git', 'status', '--porcelain')).toBe('');
   });
 
   test('refuses an empty Unreleased section and a dirty tree', () => {

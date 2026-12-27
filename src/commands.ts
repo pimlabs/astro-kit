@@ -1,5 +1,5 @@
 import { $ } from 'bun';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, type Stats, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, type Stats, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   ANSWERS_FILE,
@@ -20,7 +20,7 @@ import {
   writeState,
 } from './kit.ts';
 import { type RenderedFile, renderTree } from './render.ts';
-import { die, git, info, KitError, requireClean, requireRepoRoot, tempDir } from './util.ts';
+import { die, git, info, KitError, requireClean, requireIdentity, requireRepoRoot, tempDir } from './util.ts';
 
 export type Flags = {
   set: string[];
@@ -86,12 +86,32 @@ function ignoredPaths(root: string, paths: string[]): string[] {
 
 // ---------------------------------------------------------------------------
 
+/** Create `dir`, or take it when it is empty. Returns the undo: it removes what is in `dir`, and every directory made here. */
+function claimDir(target: string, dir: string): () => void {
+  if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length > 0)) {
+    die(`target exists and is not empty: ${target}`);
+  }
+  const made: string[] = [];
+  for (let d = dir; !existsSync(d); d = dirname(d)) made.push(d);
+  mkdirSync(dir, { recursive: true });
+  return () => {
+    for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
+    // Never recursive: something else may have started to use a parent meanwhile.
+    for (const d of made) if (readdirSync(d).length === 0) rmdirSync(d);
+  };
+}
+
 export async function cmdNew(f: Flags, cwd: string) {
   const [target] = f.positional;
   if (!target || f.positional.length > 1) die('usage: astro-kit new <dir> [--set key=value] [--defaults] [--kit <path|url>]');
   const dir = resolve(cwd, target);
-  if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length > 0)) {
-    die(`target exists and is not empty: ${target}`);
+  // Before the questions, so nobody answers them all for a refusal.
+  const undoProbe = claimDir(target, dir);
+  try {
+    await git(dir, 'init', '-q');
+    await requireIdentity(dir, 'new');
+  } finally {
+    undoProbe();
   }
   const src = pickSource(f.kit, undefined, cwd);
   const tag = (await latestTag(src)) ?? die(`kit at ${src} has no vX.Y.Z tag; run 'astro-kit release' in the kit first`);
@@ -99,12 +119,18 @@ export async function cmdNew(f: Flags, cwd: string) {
   const { answers } = resolveAnswers(kit, parseSets(f.set, kit), interactive(f));
   const files = renderTree(join(kit.dir, 'template'), answers);
 
-  mkdirSync(dir, { recursive: true });
-  for (const [path, file] of files) writeFile(dir, path, file);
-  writeState(dir, { kit_version: tag, kit_source: src, answers, excluded: [] });
-  await git(dir, 'init', '-q', '-b', 'main');
-  await git(dir, 'add', '-A');
-  await git(dir, 'commit', '-q', '-m', `Start from astro-kit ${tag}`);
+  const undo = claimDir(target, dir);
+  try {
+    for (const [path, file] of files) writeFile(dir, path, file);
+    writeState(dir, { kit_version: tag, kit_source: src, answers, excluded: [] });
+    await git(dir, 'init', '-q', '-b', 'main');
+    await git(dir, 'add', '-A');
+    await git(dir, 'commit', '-q', '-m', `Start from astro-kit ${tag}`);
+  } catch (e) {
+    undo();
+    if (e instanceof KitError) e.message += `\nThe files of ${target} were removed again. Fix the cause, then run the command again.`;
+    throw e;
+  }
 
   info(`created ${target} from astro-kit ${tag} (${files.size} files, first commit made)`);
   // A path that climbs out of cwd reads worse than the absolute one.
@@ -433,6 +459,7 @@ export async function cmdRelease(f: Flags, cwd: string) {
     die(`not the kit repo (kit.yml and bin/astro-kit not found in ${root})`);
   }
   await requireClean(root);
+  await requireIdentity(root, 'release');
   const origin = originOf(root);
   if (f.push && !origin) die('--push needs an origin remote');
   const changelog = join(root, 'CHANGELOG.md');

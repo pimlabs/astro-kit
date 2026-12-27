@@ -48,6 +48,8 @@ With `--defaults` or `--set`, a failed check stops the command. In an interactiv
 |---|---|---|
 | `usage: astro-kit new <dir> [--set key=value] [--defaults] [--kit <path\|url>]` | no directory, or more than one | give exactly one directory |
 | `target exists and is not empty: s1` | the directory has files, or is a file | pick a new name or an empty directory |
+| `git does not know your name and email, and 'new' makes a commit. Nothing was written. ...` | `new` needs a git identity for its commit | run the two `git config --global` lines the message shows, then the same command again |
+| `git commit ... failed in <dir>: ...`, then `The files of <dir> were removed again.` | git refused the first commit, for example because it could not sign it or a global hook failed | fix what git says, then run the same command again |
 
 With no terminal and no `--defaults`, `new` does not ask and does not fail: it silently takes every default. Pass `--set` for anything that matters.
 
@@ -90,6 +92,7 @@ Not errors, but often mistaken for one:
 | `usage: astro-kit release <patch\|minor\|major>` | no bump, or an unknown one | pick one; see [guide/04-kit-maintenance.md](guide/04-kit-maintenance.md#which-bump-when) |
 | `not the kit repo (kit.yml and bin/astro-kit not found in <root>)` | run in a site, or outside the kit | `cd` to the kit repo root |
 | `working tree is not clean (untracked files count); commit or stash first` | uncommitted work in the kit | commit it through a PR first |
+| `git does not know your name and email, and 'release' makes a commit. Nothing was written. ...` | `release` needs a git identity for its commit | run the two `git config --global` lines the message shows, then the same command again |
 | `--push needs an origin remote` | `--push` in a clone with no `origin` | add the remote, or release without `--push` |
 | `CHANGELOG.md not found` | the file is missing | restore it |
 | `CHANGELOG.md has no '## Unreleased' section` | the heading is missing or misspelled | add `## Unreleased` above the newest release |
