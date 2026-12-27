@@ -86,19 +86,44 @@ function ignoredPaths(root: string, paths: string[]): string[] {
 
 // ---------------------------------------------------------------------------
 
-/** Create `dir`, or take it when it is empty. Returns the undo: it removes what is in `dir`, and every directory made here. */
-function claimDir(target: string, dir: string): () => void {
+/**
+ * Create `dir`, or take it when it is empty. The caller records each file in `wrote` before writing it, and sets
+ * `repo` before `git init`. `undo` removes only that, and the directories it leaves empty: a commit can wait on a
+ * passphrase or a hook for minutes, and what someone puts in `dir` meanwhile is theirs. It returns what is left.
+ */
+function claimDir(target: string, dir: string) {
   if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length > 0)) {
     die(`target exists and is not empty: ${target}`);
   }
   const made: string[] = [];
   for (let d = dir; !existsSync(d); d = dirname(d)) made.push(d);
   mkdirSync(dir, { recursive: true });
-  return () => {
-    for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
-    // Never recursive: something else may have started to use a parent meanwhile.
-    for (const d of made) if (readdirSync(d).length === 0) rmdirSync(d);
+  const claim = {
+    wrote: new Map<string, Buffer>(),
+    repo: false,
+    undo(): string[] {
+      try {
+        if (claim.repo) rmSync(join(dir, '.git'), { recursive: true, force: true });
+        const subdirs = new Set<string>();
+        for (const [path, data] of claim.wrote) {
+          const abs = join(dir, path);
+          for (let d = dirname(abs); d !== dir; d = dirname(d)) subdirs.add(d);
+          if (!lstatSync(abs, { throwIfNoEntry: false })?.isFile()) continue;
+          const now = readFileSync(abs);
+          // A write that a full disk cut short leaves the start of the file. Anything else was edited since.
+          if (now.equals(data.subarray(0, now.length))) rmSync(abs);
+        }
+        // A child is always longer than its parent, so this goes from the inside out.
+        for (const d of [...[...subdirs].sort((a, b) => b.length - a.length), ...made]) {
+          if (existsSync(d) && readdirSync(d).length === 0) rmdirSync(d);
+        }
+      } catch {
+        // The error that led here is the one to report; what could not be removed is in the list below.
+      }
+      return existsSync(dir) ? readdirSync(dir).sort() : [];
+    },
   };
+  return claim;
 }
 
 export async function cmdNew(f: Flags, cwd: string) {
@@ -106,12 +131,14 @@ export async function cmdNew(f: Flags, cwd: string) {
   if (!target || f.positional.length > 1) die('usage: astro-kit new <dir> [--set key=value] [--defaults] [--kit <path|url>]');
   const dir = resolve(cwd, target);
   // Before the questions, so nobody answers them all for a refusal.
-  const undoProbe = claimDir(target, dir);
+  const probe = claimDir(target, dir);
   try {
-    await git(dir, 'init', '-q');
+    probe.repo = true;
+    // The same branch as below: `includeIf "onbranch:main"` can hold the identity.
+    await git(dir, 'init', '-q', '-b', 'main');
     await requireIdentity(dir, 'new');
   } finally {
-    undoProbe();
+    probe.undo();
   }
   const src = pickSource(f.kit, undefined, cwd);
   const tag = (await latestTag(src)) ?? die(`kit at ${src} has no vX.Y.Z tag; run 'astro-kit release' in the kit first`);
@@ -119,16 +146,25 @@ export async function cmdNew(f: Flags, cwd: string) {
   const { answers } = resolveAnswers(kit, parseSets(f.set, kit), interactive(f));
   const files = renderTree(join(kit.dir, 'template'), answers);
 
-  const undo = claimDir(target, dir);
+  const claim = claimDir(target, dir);
   try {
-    for (const [path, file] of files) writeFile(dir, path, file);
+    for (const [path, file] of files) {
+      claim.wrote.set(path, file.data);
+      writeFile(dir, path, file);
+    }
     writeState(dir, { kit_version: tag, kit_source: src, answers, excluded: [] });
+    claim.wrote.set(ANSWERS_FILE, readFileSync(join(dir, ANSWERS_FILE)));
+    claim.repo = true;
     await git(dir, 'init', '-q', '-b', 'main');
     await git(dir, 'add', '-A');
     await git(dir, 'commit', '-q', '-m', `Start from astro-kit ${tag}`);
   } catch (e) {
-    undo();
-    if (e instanceof KitError) e.message += `\nThe files of ${target} were removed again. Fix the cause, then run the command again.`;
+    const left = claim.undo();
+    if (e instanceof KitError) {
+      e.message += left.length
+        ? `\nThe files that 'new' wrote were removed again. Still in ${target}, because they were added or changed meanwhile, or could not be removed: ${left.join(', ')}. Fix the cause, move these away, then run the command again.`
+        : `\nThe files of ${target} were removed again. Fix the cause, then run the command again.`;
+    }
     throw e;
   }
 

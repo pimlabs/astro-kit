@@ -94,6 +94,34 @@ describe('new', () => {
     expect(sh(join(parent, 'site'), 'git', 'log', '--format=%an')).toBe('Work');
   });
 
+  test('takes an identity that the git config gives only on main', () => {
+    const k = makeKit();
+    const parent = tmp();
+    const configs = tmp();
+    put(configs, {
+      main: `[init]\n  defaultBranch = other\n[user]\n  useConfigOnly = true\n[includeIf "onbranch:main"]\n  path = ${configs}/work\n`,
+      work: '[user]\n  name = Work\n  email = work@example.invalid\n',
+    });
+    const env = { ...NO_IDENTITY, GIT_CONFIG_COUNT: undefined, GIT_CONFIG_GLOBAL: join(configs, 'main') };
+    expect(kit(parent, ['new', 'site', '--defaults', '--kit', k], env)).toMatchObject({ code: 0 });
+  });
+
+  test('a first commit that fails keeps what someone added or edited while it waited', () => {
+    const k = makeKit();
+    const parent = tmp();
+    const site = join(parent, 'site');
+    const bin = tmp();
+    put(bin, { sign: `#!/bin/sh\ncd '${site}'\necho mine > notes.txt\necho mine > src/mine.txt\necho mine >> config.txt\nexit 1\n` });
+    chmodSync(join(bin, 'sign'), 0o755);
+    const env = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'true', GIT_CONFIG_KEY_1: 'gpg.program', GIT_CONFIG_VALUE_1: join(bin, 'sign') };
+    const r = kit(parent, ['new', 'site', '--defaults', '--kit', k], env);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('config.txt, notes.txt, src.');
+    expect(readdirSync(site).sort()).toEqual(['config.txt', 'notes.txt', 'src']);
+    expect(readdirSync(join(site, 'src'))).toEqual(['mine.txt']);
+    expect(read(site, 'config.txt')).toEndWith('gamma\nmine\n');
+  });
+
   test('a first commit that fails leaves no files behind, and keeps an empty folder that was there', () => {
     const k = makeKit();
     const parent = tmp();

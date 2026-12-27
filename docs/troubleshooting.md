@@ -49,7 +49,7 @@ With `--defaults` or `--set`, a failed check stops the command. In an interactiv
 | `usage: astro-kit new <dir> [--set key=value] [--defaults] [--kit <path\|url>]` | no directory, or more than one | give exactly one directory |
 | `target exists and is not empty: s1` | the directory has files, or is a file | pick a new name or an empty directory |
 | `git does not know your name and email, and 'new' makes a commit. Nothing was written. ...` | `new` needs a git identity for its commit | run the two `git config --global` lines the message shows, then the same command again |
-| `git commit ... failed in <dir>: ...`, then `The files of <dir> were removed again.` | git refused the first commit, for example because it could not sign it or a global hook failed | fix what git says, then run the same command again |
+| `git commit ... failed in <dir>: ...`, then `The files of <dir> were removed again.` | git refused the first commit, for example because it could not sign it or a global hook failed | fix what git says, then run the same command again. If the message lists files that are still there, `new` did not write them or they changed since: move them away first |
 
 With no terminal and no `--defaults`, `new` does not ask and does not fail: it silently takes every default. Pass `--set` for anything that matters.
 
@@ -98,6 +98,7 @@ Not errors, but often mistaken for one:
 | `CHANGELOG.md has no '## Unreleased' section` | the heading is missing or misspelled | add `## Unreleased` above the newest release |
 | `the '## Unreleased' section of CHANGELOG.md is empty; add a line first` | nothing to release | add a line describing the change |
 | `tests failed; nothing was released` | `bun test ./test` failed | fix the tests; no commit or tag was made |
+| `git push -q --atomic origin HEAD <tag> failed in <root>: ...` | `origin` refused the push, so it has neither the commit nor the tag; your clone has both | to push again: `git push --atomic origin HEAD <tag>`. To undo the release: `git tag -d <tag>`, then `git reset --keep HEAD~1` |
 
 After a release without `--push`, sites cannot see it. The message says so and prints the `git push --atomic origin HEAD <tag>` to run.
 
