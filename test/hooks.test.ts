@@ -112,12 +112,12 @@ describe('pre-push', () => {
     expect(r.err).toContain('merged on GitHub');
   });
 
-  test('refuses every tag, and points at the Releases page', () => {
+  test('refuses every tag, and says a published release creates them', () => {
     const r = prePush([`refs/tags/v0.7.0 ${SHA} refs/tags/v0.7.0 ${ZERO}`, `refs/tags/note ${SHA} refs/tags/note ${ZERO}`]);
     expect(r.code).toBe(1);
     expect(r.err).toContain('refusing to push the tag v0.7.0');
     expect(r.err).toContain('refusing to push the tag note');
-    expect(r.err).toContain("GitHub's Releases page");
+    expect(r.err).toContain('created on GitHub when its release is published');
   });
 
   test('refuses a deletion, with a SHA-1 or a SHA-256 zero id', () => {

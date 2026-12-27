@@ -22,7 +22,7 @@ Rules the skill follows on every task, so you know what to expect:
 - It never pushes without approval, never commits to `main` of a site that deploys on push, and adds no `Co-Authored-By` trailer.
 - Browsers run headless only, through a Playwright script. It does not use the browser MCP tools.
 - Everything it writes to disk is English, with no emoji and no em or en dashes.
-- For `release`, it follows the pull request route in [guide 04, section 7](04-kit-maintenance.md#7-release) and never pushes a tag, since sites see a release only once you create its tag on GitHub.
+- For `release`, it follows the pull request route in [guide 04, section 7](04-kit-maintenance.md#7-release) and never pushes a tag, since the tag is created on GitHub when the release is published there, after your yes to that version.
 
 ## Intake for a new site
 

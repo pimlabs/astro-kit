@@ -54,7 +54,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 Open it against `main`. Say what was wrong, what changes for an existing site, and how you tested it. CI runs the tests and then builds a new site in several variants; both must be green.
 
-The owner reviews and merges, and also makes the releases, so leave version numbers and tags alone. Your change reaches sites with the next release, not with the merge.
+A maintainer reviews and merges it. Releases are made separately, so leave version numbers and tags alone. Your change reaches sites with the next release, not with the merge.
 
 ## License of your contribution
 
