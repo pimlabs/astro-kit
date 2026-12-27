@@ -9,7 +9,7 @@
 import { Fragment, type ReactElement, createElement as h, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type LibraryPhoto, extensionFor, matches } from './admin-data';
-import { type Photo, shrinkPhoto } from './photo';
+import { type Photo, type PhotoLimits, shrinkPhoto } from './photo';
 
 interface LibraryTexts {
   open: string;
@@ -38,15 +38,15 @@ interface InputProps {
   onChange(value: Photo | null): void;
 }
 
-async function load({ src }: LibraryPhoto): Promise<Photo> {
+async function load({ src }: LibraryPhoto, limits?: PhotoLimits): Promise<Photo> {
   const response = await fetch(src);
   // An address without a file can answer with a page.
   const extension = extensionFor(response.headers.get('content-type'));
   if (!response.ok || !extension) throw new Error(`No image at ${src}`);
-  return shrinkPhoto({ data: new Uint8Array(await response.arrayBuffer()), extension, filename: `photo.${extension}` });
+  return shrinkPhoto({ data: new Uint8Array(await response.arrayBuffer()), extension, filename: `photo.${extension}` }, limits);
 }
 
-const Library = ({ texts, onPick, onClose }: { texts: LibraryTexts; onPick(photo: Photo): void; onClose(): void }) => {
+const Library = ({ texts, limits, onPick, onClose }: { texts: LibraryTexts; limits?: PhotoLimits; onPick(photo: Photo): void; onClose(): void }) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const [photos, setPhotos] = useState<LibraryPhoto[] | null>(null);
   const [query, setQuery] = useState('');
@@ -65,7 +65,7 @@ const Library = ({ texts, onPick, onClose }: { texts: LibraryTexts; onPick(photo
   const pick = (photo: LibraryPhoto) => {
     const mine = ++turn.current;
     setProblem('');
-    load(photo).then(
+    load(photo, limits).then(
       (picture) => mine === turn.current && onPick(picture),
       () => mine === turn.current && setProblem(texts.photoFailed)
     );
@@ -115,6 +115,7 @@ const Library = ({ texts, onPick, onClose }: { texts: LibraryTexts; onPick(photo
 /** Adds the button to a photo field. What is stored does not change. */
 export function withLibrary<Field extends { Input: (props: never) => ReactElement | null }>(field: Field, texts: LibraryTexts = TEXTS): Field {
   const Input = field.Input as unknown as (props: InputProps) => ReactElement | null;
+  const { limits } = field as { limits?: PhotoLimits };
   const WithLibrary = (props: InputProps) => {
     const [isOpen, setOpen] = useState(false);
     // Counts the choices. A field from before the last one may still be making an upload smaller,
@@ -134,7 +135,7 @@ export function withLibrary<Field extends { Input: (props: never) => ReactElemen
       null,
       h(Input, { ...props, key: choice, onChange: onUpload }),
       h('button', { type: 'button', className: 'admin-button admin-library-open', onClick: () => setOpen(true) }, texts.open),
-      isOpen && createPortal(h(Library, { texts, onPick, onClose: () => setOpen(false) }), document.body)
+      isOpen && createPortal(h(Library, { texts, limits, onPick, onClose: () => setOpen(false) }), document.body)
     );
   };
   return { ...field, Input: WithLibrary } as unknown as Field;

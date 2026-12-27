@@ -101,8 +101,9 @@ test('the photo library finds the photos of a text, and a photo by every word ty
   ]);
   expect(admin.photosInText(text)).toEqual([]);
   const photo = { src: '/_astro/cover.a1.webp', thumb: '', alt: 'A dog in the snow', title: 'Winter' };
-  for (const query of ['', ' snow  WINTER ', 'cover']) expect(admin.matches(photo, query), query).toBe(true);
-  expect(admin.matches(photo, 'dog summer')).toBe(false);
+  for (const query of ['', ' snow  WINTER ']) expect(admin.matches(photo, query), query).toBe(true);
+  // An address is no answer to a search: every photo has `webp` in it.
+  for (const query of ['dog summer', 'cover', 'webp']) expect(admin.matches(photo, query), query).toBe(false);
   expect(['image/webp', 'image/jpeg', 'image/svg+xml', 'text/html; charset=utf-8', null].map(admin.extensionFor)).toEqual(['webp', 'jpg', 'svg', null, null]);
 });
 
@@ -112,6 +113,8 @@ test('a photo saved again is the same photo, and one in another colour is not', 
   expect(admin.isSamePhoto(photo, pixels((at) => ((at * 37) % 200) + (at % 4)))).toBe(true);
   expect(admin.isSamePhoto(photo, pixels((at) => ((at * 37) % 200) + 6))).toBe(false);
   expect(admin.isSamePhoto(pixels((at) => (at % 3 === 0 ? 220 : 0)), pixels((at) => (at % 3 === 2 ? 220 : 0)))).toBe(false);
+  // Two title cards that differ in one word.
+  expect(admin.isSamePhoto(pixels(() => 255), pixels((at) => (at < 3 ? 180 : 255)))).toBe(false);
   // An SVG has no small copy.
   expect(admin.isSamePhoto(new Uint8Array(), new Uint8Array())).toBe(false);
 });

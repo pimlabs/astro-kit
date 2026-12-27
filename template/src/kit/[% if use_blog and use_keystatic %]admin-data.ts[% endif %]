@@ -73,9 +73,9 @@ export function photosInText(markdown: string, shown: readonly string[] = []): {
   });
 }
 
-/** Every word typed is in the alt text, the title or the file name. */
-export function matches({ alt, title, src }: LibraryPhoto, query: string): boolean {
-  const text = `${alt} ${title} ${src}`.toLowerCase();
+/** Every word typed is in the alt text or the title. */
+export function matches({ alt, title }: LibraryPhoto, query: string): boolean {
+  const text = `${alt} ${title}`.toLowerCase();
   return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 }
 
@@ -86,9 +86,19 @@ export function extensionFor(contentType: string | null): string | null {
 }
 
 /**
- * Whether two photos are one picture, told from a small colour copy of each. Saving a photo again
- * in another size or format changes a value in that copy by 1.7 of 255 on average at most, measured
- * on 398 photos of a site (4.7 for one of them). The nearest two different ones were 5.6 apart.
+ * Whether two photos are one picture, told from a small colour copy of each, 128 pixels wide and
+ * high. Saving a photo again as WebP changes a value by 1.8 of 255 on average at
+ * most, and one value by 54 at most, measured on 398 photos of a site.
+ * So the mean may differ by 3, and no single value by more than 55: two title cards on the same
+ * ground differ in a few letters only, which the mean hides. In small type they still count as one.
  */
-export const isSamePhoto = (a: Uint8Array, b: Uint8Array): boolean =>
-  a.length > 0 && a.length === b.length && a.reduce((sum, value, at) => sum + Math.abs(value - (b[at] ?? 0)), 0) / a.length <= 3;
+export function isSamePhoto(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length === 0 || a.length !== b.length) return false;
+  let sum = 0;
+  for (let at = 0; at < a.length; at++) {
+    const difference = Math.abs((a[at] ?? 0) - (b[at] ?? 0));
+    if (difference > 55) return false;
+    sum += difference;
+  }
+  return sum / a.length <= 3;
+}

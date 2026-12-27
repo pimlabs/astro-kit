@@ -89,7 +89,7 @@ Internal, and may change in any release: `ProviderKey`, `AnalyticsConfig`, `reso
 | `LibraryPhoto` | `interface LibraryPhoto { src: string; thumb: string; alt: string; title: string; }` | Type of one photo in `/admin-data/photos.json`. |
 | `countArticles` | `function countArticles(files: readonly ArticleState[], published: number, day: string)` | How many articles are live, scheduled and draft. An archived one counts nowhere. |
 | `photosInText` | `function photosInText(markdown: string, shown: readonly string[] = []): { path: string; alt: string }[]` | The photos of a Markdown text, as paths below `src/assets/images/` with their alt text. |
-| `isSamePhoto` | `const isSamePhoto = (a: Uint8Array, b: Uint8Array): boolean => a.length > 0 && a.length === b.length && a.reduce((sum, value, at) => sum + Math.abs(value - (b[at] ?? 0)), 0) / a.length <= 3` | Whether two photos are one picture, from a small colour copy of each. |
+| `isSamePhoto` | `function isSamePhoto(a: Uint8Array, b: Uint8Array): boolean` | Whether two photos are one picture, from a small colour copy of each. |
 
 Internal, and may change in any release: `matches`, `extensionFor`.
 

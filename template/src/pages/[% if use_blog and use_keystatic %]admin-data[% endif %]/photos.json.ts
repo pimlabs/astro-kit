@@ -26,15 +26,22 @@ const THUMB = 240;
 const copyOf = async (image: ImageMetadata, width: number, quality: number) =>
   image.format === 'svg' ? image.src : (await getImage({ src: image, width: Math.min(width, image.width), format: 'webp', quality, layout: 'none' })).src;
 
-/** The small copy that `isSamePhoto` compares. Read at full size, or a JPEG comes out unlike its WebP copy. */
-const smallCopy = (path: string): Promise<Uint8Array> =>
-  sharp(join(process.cwd(), 'src/assets/images', path))
+/**
+ * The small copy that `isSamePhoto` compares, or null for an animation. Read at full size, or a
+ * JPEG comes out unlike its WebP copy. `failOn: 'none'`, because the pages show a slightly
+ * damaged photo too, and it must not stop the build.
+ */
+async function smallCopy(path: string): Promise<Uint8Array | null> {
+  const photo = sharp(join(process.cwd(), 'src/assets/images', path), { failOn: 'none' });
+  if (((await photo.metadata()).pages ?? 1) > 1) return null;
+  return photo
     .rotate()
     .flatten({ background: { r: 255, g: 255, b: 255 } })
     .toColourspace('srgb')
-    .resize(32, 32, { fit: 'fill', kernel: 'linear', fastShrinkOnLoad: false })
+    .resize(128, 128, { fit: 'fill', kernel: 'linear', fastShrinkOnLoad: false })
     .raw()
     .toBuffer();
+}
 
 const isSameShape = (a: ImageMetadata, b: ImageMetadata) => Math.abs((a.width * b.height) / (a.height * b.width) - 1) < 0.02;
 
@@ -49,14 +56,20 @@ export const GET: APIRoute = async () => {
       const image = await imageAt(path, slug);
       // An animation is no photo: as a share image its frames stand under each other.
       if (!image || image.format === 'gif') return [];
-      return [{ image, alt, title, small: image.format === 'svg' ? new Uint8Array() : await smallCopy(path) }];
+      try {
+        const small = image.format === 'svg' ? new Uint8Array() : await smallCopy(path);
+        return small ? [{ image, alt, title, small }] : [];
+      } catch (error) {
+        console.warn(`[admin-data] ${path} cannot be read, so the admin does not offer it: ${error instanceof Error ? error.message : String(error)}`);
+        return [];
+      }
     })
   );
   // The admin saves a photo once for each article that uses it. Here it is one photo, under the
   // newest of them and in the largest of their sizes.
   const photos: (typeof files)[number] = [];
   for (const file of files.flat()) {
-    const same = photos.find(({ image, small }) => isSameShape(image, file.image) && isSamePhoto(small, file.small));
+    const same = photos.find(({ image, small }) => image.src === file.image.src || (isSameShape(image, file.image) && isSamePhoto(small, file.small)));
     if (!same) photos.push(file);
     else if (file.image.width > same.image.width) same.image = file.image;
   }
