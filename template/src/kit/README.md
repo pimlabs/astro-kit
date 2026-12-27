@@ -13,6 +13,7 @@ edit against the kit's change, and a clash leaves conflict markers.
 | `Analytics.astro` | Head bootstrap, consent seam, provider loaders | analytics is on |
 | `photo-field.ts`, `photo.ts` | `photo()`, the Keystatic image field that shrinks a photo in the browser before the save | Keystatic is on |
 | `admin-fields.ts`, `admin.css` | Form helpers for the admin: section headings, links to them, a character counter, a link to the page | Keystatic is on |
+| `admin-dashboard.ts`, `photo-library.ts`, `admin-data.ts` | The numbers on the front page of the admin, the button that offers photos of the site, and what both read | The blog and Keystatic are on |
 | `admin-menu.ts` | `menuIconStyle()`, the icons of the admin menu that `keystatic/menu-icons.ts` picks | Keystatic is on |
 | `KeystaticApp.ts`, `keystatic-api.ts` | Admin page glue and the dev-only local storage API | Keystatic is on |
 

@@ -27,7 +27,8 @@ export const GET: APIRoute = ({ site }) => {
 
   const body = [
     'User-agent: *',
-    [% if use_keystatic %]'Disallow: /keystatic/'[% else %]'Disallow:'[% endif %],
+    [% if use_keystatic %]'Disallow: /keystatic/',[% if use_blog %]
+    'Disallow: /admin-data/',[% endif %][% else %]'Disallow:',[% endif %]
     '',
     `Sitemap: ${sitemapURL.href}`,
     '',

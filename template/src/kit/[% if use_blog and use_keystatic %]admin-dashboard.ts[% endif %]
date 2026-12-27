@@ -1,0 +1,117 @@
+// Numbers and the newest articles on the front page of the admin.
+//
+//   import { showDashboard } from './src/kit/admin-dashboard';
+//   showDashboard();
+//
+// Keystatic has no place for this, so an element of our own is put above its
+// cards, found by the title of the page. Where an update of Keystatic changes
+// that page, nothing is added and the rest of the admin works.
+import { createElement as h, useEffect, useState } from 'react';
+import { type Root, createRoot } from 'react-dom/client';
+import type { DashboardData } from './admin-data';
+
+/** /keystatic, and /keystatic/branch/<name>. */
+const HOME = /^\/keystatic(\/branch\/[^/]+)?\/?$/;
+
+interface DashboardTexts {
+  /** How dates are written, such as 'en-GB'. */
+  locale: string;
+  title: string;
+  write: string;
+  published: string;
+  drafts: string;
+  scheduled: string;
+  latest: string;
+  loading: string;
+  failed: string;
+  updated(time: string): string;
+}
+
+const TEXTS: DashboardTexts = {
+  locale: 'en-GB',
+  title: 'Your site',
+  write: 'Write an article',
+  published: 'Published',
+  drafts: 'Drafts',
+  scheduled: 'Scheduled',
+  latest: 'Newest articles',
+  loading: 'Loading the numbers...',
+  failed: 'The numbers could not be loaded. Everything below still works.',
+  updated: (time) => `The site as it was on ${time}. What you save now counts once the site is updated.`,
+};
+
+/** `base` is the address of the front page, which names the branch. */
+const Dashboard = ({ texts, base }: { texts: DashboardTexts; base: string }) => {
+  const [data, setData] = useState<DashboardData | 'failed' | null>(null);
+  useEffect(() => {
+    fetch('/admin-data/dashboard.json')
+      .then((response) => response.json() as Promise<DashboardData>)
+      .then(setData, () => setData('failed'));
+  }, []);
+
+  if (!data) return h('p', { className: 'admin-note' }, texts.loading);
+  if (data === 'failed') return h('p', { className: 'admin-note' }, texts.failed);
+
+  const articles = `${base}/collection/posts`;
+  const format = (date: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(texts.locale, options).format(new Date(date));
+  return h(
+    'section',
+    { 'aria-labelledby': 'admin-dashboard-title' },
+    h(
+      'div',
+      { className: 'admin-dashboard-head' },
+      h('h2', { id: 'admin-dashboard-title' }, texts.title),
+      h('a', { className: 'admin-button', href: `${articles}/create` }, texts.write)
+    ),
+    h(
+      'ul',
+      { className: 'admin-tiles' },
+      (['published', 'drafts', 'scheduled'] as const).map((key) =>
+        h('li', { key }, h('a', { href: articles }, h('strong', null, data[key]), h('span', null, texts[key])))
+      )
+    ),
+    data.latest.length > 0 && h('h3', null, texts.latest),
+    h(
+      'ul',
+      { className: 'admin-latest' },
+      data.latest.map(({ slug, title, publishDate }) =>
+        h(
+          'li',
+          { key: slug },
+          h('a', { href: `${articles}/item/${slug}` }, title),
+          // The day as it is stored, in no zone of its own.
+          h('time', { dateTime: publishDate }, format(publishDate.slice(0, 10), { dateStyle: 'medium', timeZone: 'UTC' }))
+        )
+      )
+    ),
+    h('p', { className: 'admin-note' }, texts.updated(format(data.updated, { dateStyle: 'long', timeStyle: 'short', timeZone: data.timeZone })))
+  );
+};
+
+/** Call once, in keystatic.config.ts. Pass texts for an admin in another language. */
+export function showDashboard(texts: DashboardTexts = TEXTS): void {
+  // The build and the data check read the config too, without a page.
+  if (typeof document === 'undefined') return;
+  const host = document.createElement('div');
+  host.className = 'admin-dashboard';
+  let root: Root | undefined;
+  let shown = '';
+  const place = () => {
+    const { pathname } = window.location;
+    if (!HOME.test(pathname)) return host.remove();
+    if (!host.isConnected) {
+      const cards = [...document.querySelectorAll('main:has(#page-title) section')].at(-1)?.parentElement;
+      if (!cards) return;
+      cards.before(host);
+    }
+    // Again after a switch to another branch: the links name it.
+    const base = pathname.replace(/\/$/, '');
+    if (base === shown) return;
+    shown = base;
+    root ??= createRoot(host);
+    root.render(h(Dashboard, { texts, base }));
+  };
+  new MutationObserver(place).observe(document.body, { childList: true, subtree: true });
+  place();
+}

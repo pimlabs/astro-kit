@@ -176,6 +176,16 @@ field shows the length and the headings of the text, and `newestArticlesFirst` o
 the list with the newest article. The states of an article and the rules for what is
 live are in `src/kit/blog.ts`; the form and the site both read them there.
 
+The front page of the admin starts with numbers and the newest articles
+(`showDashboard()` in `keystatic.config.ts`), and `withLibrary()` around a photo field
+offers the photos that are on the site. Both read files the build writes from
+`src/pages/admin-data/`, so they show the site as last deployed. **Anyone can open those
+files.** Put nothing in them that the pages do not show: no title of a draft, no person who
+is off the site, and no uploaded file, which can carry the place a photo was taken. They do
+not stand below `/keystatic/`, where the fallback in `public/_redirects` answers with the
+admin instead of the file. After an update of `@keystatic/core`, look whether the numbers
+are still there: Keystatic has no official place for them.
+
 An editor's mistake must not fail a deploy, so `src/lib/articles.ts` leaves out what
 it cannot show and warns in the build. Keep it that way when a field is added.
 

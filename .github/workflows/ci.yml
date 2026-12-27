@@ -104,3 +104,10 @@ jobs:
           test -f dist/blog/category/news/index.html
           test ! -e dist/blog/draft
           bun run check:dist
+      # Anyone can open these files, so the draft is a number and nothing more.
+      - name: Check what the admin reads
+        if: matrix.name == 'blog'
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          jq -e '.published == 1 and .drafts == 1 and (.latest | map(.slug)) == ["first"]' dist/admin-data/dashboard.json
+          jq -e 'map(.title) == ["First"]' dist/admin-data/photos.json

@@ -17,6 +17,8 @@ const put = (path: string, data: string | Buffer) => {
 };
 for (const name of ['blog.ts', 'article-order.mjs', 'unused-originals.mjs']) put(name, files.get(`src/kit/${name}`)!.data);
 const blog = await import(join(dir, 'blog.ts'));
+put('admin-data.ts', files.get('src/kit/admin-data.ts')!.data);
+const admin = await import(join(dir, 'admin-data.ts'));
 
 test('an article is live once it is published and its day has begun in the zone of the site', () => {
   const evening = new Date('2026-03-01T18:00:00Z');
@@ -73,6 +75,45 @@ test('the admin lists the newest article first, and names no article that is not
   const { articleOrder } = await import(join(dir, 'article-order.mjs'));
   expect(articleOrder(join(dir, 'site'))).toEqual(['new', 'old']);
   expect(articleOrder(join(dir, 'nowhere'))).toEqual([]);
+});
+
+test('the dashboard counts an article once, and an archived one nowhere', () => {
+  const file = (status: string, publishDate: string | null, title = 'T') => ({ status, publishDate, title });
+  const all = [
+    file('published', '2026-03-02'),
+    file('published', '2026-03-03'),
+    file('published', null),
+    file('published', '2026-03-03', ''),
+    file('draft', '2026-01-01'),
+    file('archived', '2026-01-01'),
+  ];
+  expect(admin.countArticles(all, 1, '2026-03-02')).toEqual({ published: 1, scheduled: 1, drafts: 3 });
+  expect(admin.countArticles([], 0, '2026-03-02')).toEqual({ published: 0, scheduled: 0, drafts: 0 });
+});
+
+test('the photo library finds the photos of a text, and a photo by every word typed', () => {
+  const images = '../../assets/images/posts/a';
+  const text = `A\n\n![A \\[b\\]](${images}/my%20photo.webp)\n\n<!-- ![Old](${images}/50%.png) ![Hidden](${images}/hidden.png) -->\n\n![](<${images}/50%.png>)\n\n\`![Code](${images}/code.png)\``;
+  // What Astro says it rendered: nothing from the comment or the code.
+  expect(admin.photosInText(text, [`${images}/my photo.webp`, `${images}/50%.png`, './beside.png'])).toEqual([
+    { path: 'posts/a/my photo.webp', alt: 'A [b]' },
+    { path: 'posts/a/50%.png', alt: '' },
+  ]);
+  expect(admin.photosInText(text)).toEqual([]);
+  const photo = { src: '/_astro/cover.a1.webp', thumb: '', alt: 'A dog in the snow', title: 'Winter' };
+  for (const query of ['', ' snow  WINTER ', 'cover']) expect(admin.matches(photo, query), query).toBe(true);
+  expect(admin.matches(photo, 'dog summer')).toBe(false);
+  expect(['image/webp', 'image/jpeg', 'image/svg+xml', 'text/html; charset=utf-8', null].map(admin.extensionFor)).toEqual(['webp', 'jpg', 'svg', null, null]);
+});
+
+test('a photo saved again is the same photo, and one in another colour is not', () => {
+  const pixels = (value: (at: number) => number) => Uint8Array.from({ length: 300 }, (_, at) => value(at));
+  const photo = pixels((at) => (at * 37) % 200);
+  expect(admin.isSamePhoto(photo, pixels((at) => ((at * 37) % 200) + (at % 4)))).toBe(true);
+  expect(admin.isSamePhoto(photo, pixels((at) => ((at * 37) % 200) + 6))).toBe(false);
+  expect(admin.isSamePhoto(pixels((at) => (at % 3 === 0 ? 220 : 0)), pixels((at) => (at % 3 === 2 ? 220 : 0)))).toBe(false);
+  // An SVG has no small copy.
+  expect(admin.isSamePhoto(new Uint8Array(), new Uint8Array())).toBe(false);
 });
 
 test('only a copy of a content image that no page names is removed from dist', () => {

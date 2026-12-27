@@ -6,6 +6,12 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 
 ## Unreleased
 
+- The admin of a site with `use_blog` shows how the site stands, and offers the photos that are on it.
+  - The front page of the admin starts with the number of live, draft and scheduled articles, the newest ones and a button to write one (`src/kit/admin-dashboard.ts`, managed). It is a panel of our own above Keystatic's cards; take `showDashboard()` out of `keystatic.config.ts` for none.
+  - The featured photo of an article can be chosen from the photos that are on the site already (`withLibrary()` in `src/kit/photo-library.ts`, managed). It is saved as a copy, like an upload, and a photo in several articles is offered once. GIFs are left out. The build makes a copy and a small one of every photo, so it takes longer the first time.
+  - Both read `/admin-data/`, which anyone can open. It names no draft, and its photos carry nothing of what the camera wrote into the upload.
+  - New sites with `use_blog` have both. **Existing sites with this blog, by hand and optional:** `update` brings the files in `src/kit/`. Run `bun add --exact sharp@0.35.6`, copy `src/pages/admin-data/` from a scratch `astro-kit new --set use_blog=true`, export `imageAt` in `src/lib/articles.ts`, add `Disallow: /admin-data/` in `src/pages/robots.txt.ts`, then call `showDashboard()` at the end of `keystatic.config.ts` and put `withLibrary()` around the photo field in `keystatic/groups/blog.ts`.
+
 ## v0.14.0 (2026-12-27)
 
 - New question `use_blog`, off by default: a blog at `/blog/` with a Draft, Published or Archived status, a publish date, categories with a page each, tags that pick the related articles, and the forms for them in the admin.

@@ -41,6 +41,7 @@ starter:
   - src/pages/*.ts
   - src/pages/open-graph/**
   - src/pages/blog/**
+  - src/pages/admin-data/**
   - public/_redirects
   - public/favicon.ico
   - public/apple-touch-icon.png

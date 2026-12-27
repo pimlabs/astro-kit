@@ -1,0 +1,94 @@
+// What the admin reads from the site itself: the numbers on its dashboard and the
+// photos to choose from. Pure, so the build, the admin and bun test share it.
+//
+// The build writes both files under /admin-data/ (src/pages/admin-data/), and
+// anyone can open them. So they hold only what the site shows already: a draft
+// is counted and never named, and a photo is a copy, never the uploaded file.
+import { isLive } from './blog';
+
+/** /admin-data/dashboard.json, read by admin-dashboard.ts. */
+export interface DashboardData {
+  /** ISO time of the build. */
+  updated: string;
+  timeZone: string;
+  published: number;
+  scheduled: number;
+  drafts: number;
+  /** The newest articles on the site. */
+  latest: { slug: string; title: string; publishDate: string }[];
+}
+
+/** One photo in /admin-data/photos.json, read by photo-library.ts. */
+export interface LibraryPhoto {
+  /** A copy of the upload, without what the camera wrote into it. */
+  src: string;
+  thumb: string;
+  alt: string;
+  /** The article it stands in. */
+  title: string;
+}
+
+interface ArticleState {
+  status?: string | null;
+  title?: string | null;
+  publishDate?: string | null;
+}
+
+/**
+ * Of every article file, and of how many are on the site. An archived article
+ * counts nowhere. A published one that is not on the site and does not wait for
+ * its day misses something, such as its date, so it counts as a draft.
+ */
+export function countArticles(files: readonly ArticleState[], published: number, day: string) {
+  const kept = files.filter(({ status }) => status !== 'archived').length;
+  const scheduled = files.filter((file) => file.status === 'published' && file.title && file.publishDate && !isLive(file, day)).length;
+  return { published, scheduled, drafts: Math.max(0, kept - published - scheduled) };
+}
+
+/** A `%` typed by hand stands for itself, and must not stop a build. */
+const decoded = (path: string) => {
+  try {
+    return decodeURI(path);
+  } catch {
+    return path;
+  }
+};
+
+/**
+ * The photos a Markdown text shows, as paths below src/assets/images/. `shown` is what Astro
+ * found when it rendered the text (`entry.rendered.metadata.imagePaths`), so a photo in a comment
+ * or in a code example is not among them. Only the alt text is read from the Markdown.
+ */
+export function photosInText(markdown: string, shown: readonly string[] = []): { path: string; alt: string }[] {
+  const visible = markdown.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  const alts = new Map(
+    [...visible.matchAll(/!\[((?:\\.|[^\]\\])*)\]\((?:<([^>]*)>|([^)\s]+))/g)].map(([, alt = '', spaced, path = '']) => [
+      decoded(spaced ?? path),
+      alt.replace(/\\(.)/g, '$1'),
+    ])
+  );
+  return shown.flatMap((path) => {
+    const [, below] = /^(?:\.\.\/)+assets\/images\/(.+)$/.exec(path) ?? [];
+    return below ? [{ path: below, alt: alts.get(path) ?? '' }] : [];
+  });
+}
+
+/** Every word typed is in the alt text, the title or the file name. */
+export function matches({ alt, title, src }: LibraryPhoto, query: string): boolean {
+  const text = `${alt} ${title} ${src}`.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+}
+
+/** The extension for what a server says an answer is, or null for anything but an image. In dev the address of a photo has none. */
+export function extensionFor(contentType: string | null): string | null {
+  const [, type] = /^image\/([a-z0-9]+)/.exec(contentType ?? '') ?? [];
+  return type === 'jpeg' ? 'jpg' : (type ?? null);
+}
+
+/**
+ * Whether two photos are one picture, told from a small colour copy of each. Saving a photo again
+ * in another size or format changes a value in that copy by 1.7 of 255 on average at most, measured
+ * on 398 photos of a site (4.7 for one of them). The nearest two different ones were 5.6 apart.
+ */
+export const isSamePhoto = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.length > 0 && a.length === b.length && a.reduce((sum, value, at) => sum + Math.abs(value - (b[at] ?? 0)), 0) / a.length <= 3;

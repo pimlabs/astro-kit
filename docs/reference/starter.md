@@ -269,6 +269,8 @@ export interface ArticleList {
   items: Article[];
 }
 
+export async function imageAt(path: string, owner: string): Promise<ImageMetadata | null>;
+
 export async function getCategories(): Promise<Category[]>;
 
 export function getArticles(): Promise<Article[]>;

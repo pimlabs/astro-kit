@@ -4,7 +4,7 @@
 
 Every path the template renders, once with default answers and once with every boolean question set to true and `intake` set to `rebuild`. "Gated by" lists the questions that, switched off alone (`none` for `intake`), remove the file; `intake=rebuild` means `new` does not bring it either.
 
-## Managed (45)
+## Managed (48)
 
 Kept current by `astro-kit update`.
 
@@ -41,6 +41,8 @@ Kept current by `astro-kit update`.
 | `src/kit/KeystaticApp.ts` | `use_keystatic` | yes | yes |
 | `src/kit/README.md` |  | yes | yes |
 | `src/kit/admin-article.ts` | `use_keystatic`, `use_blog` | no | yes |
+| `src/kit/admin-dashboard.ts` | `use_keystatic`, `use_blog` | no | yes |
+| `src/kit/admin-data.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-fields.ts` | `use_keystatic` | yes | yes |
 | `src/kit/admin-menu.ts` | `use_keystatic` | yes | yes |
 | `src/kit/admin.css` | `use_keystatic` | yes | yes |
@@ -51,12 +53,13 @@ Kept current by `astro-kit update`.
 | `src/kit/branch-preview.ts` | `use_keystatic` | yes | yes |
 | `src/kit/keystatic-api.ts` | `use_keystatic` | yes | yes |
 | `src/kit/photo-field.ts` | `use_keystatic` | yes | yes |
+| `src/kit/photo-library.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/photo.ts` | `use_keystatic` | yes | yes |
 | `src/kit/unused-originals.mjs` | `use_blog` | no | yes |
 | `src/pages/keystatic/[...params].astro` | `use_keystatic` | yes | yes |
 | `wrangler.jsonc` |  | yes | yes |
 
-## Starter (100)
+## Starter (102)
 
 Written once by `new`, then owned by the site.
 
@@ -151,6 +154,8 @@ Written once by `new`, then owned by the site.
 | `src/lib/whatsapp.test.ts` | `use_whatsapp` | no | yes |
 | `src/lib/whatsapp.ts` | `use_whatsapp` | no | yes |
 | `src/pages/404.astro` |  | yes | yes |
+| `src/pages/admin-data/dashboard.json.ts` | `use_keystatic`, `use_blog` | no | yes |
+| `src/pages/admin-data/photos.json.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/pages/blog/[...list].astro` | `use_blog` | no | yes |
 | `src/pages/blog/[slug].astro` | `use_blog` | no | yes |
 | `src/pages/contact.astro` |  | yes | yes |

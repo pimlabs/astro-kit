@@ -1,0 +1,141 @@
+// A second way to fill a photo field: a photo that is on the site already. The
+// choice is saved as a copy in the folder of this entry, exactly like an upload,
+// so the other entry can change or go without breaking this one.
+//
+//   import { withLibrary } from '../../src/kit/photo-library';
+//   cover: withLibrary(photo({ ... })),
+//
+// It does not cover photos placed inside a text: that editor has its own button.
+import { Fragment, type ReactElement, createElement as h, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { type LibraryPhoto, extensionFor, matches } from './admin-data';
+import { type Photo, shrinkPhoto } from './photo';
+
+interface LibraryTexts {
+  open: string;
+  title: string;
+  close: string;
+  search: string;
+  loading: string;
+  count(photos: number): string;
+  listFailed: string;
+  photoFailed: string;
+}
+
+const TEXTS: LibraryTexts = {
+  open: 'Choose a photo from the site',
+  title: 'Photos on the site',
+  close: 'Close',
+  search: 'Search by what is in the photo, or by article',
+  loading: 'Loading photos...',
+  count: (photos) => `${photos} ${photos === 1 ? 'photo' : 'photos'}. A photo you just saved appears once the site is updated.`,
+  listFailed: 'The photos could not be loaded. Close this and try again.',
+  photoFailed: 'This photo could not be fetched. Try again, or upload the file.',
+};
+
+interface InputProps {
+  value: Photo | null;
+  onChange(value: Photo | null): void;
+}
+
+async function load({ src }: LibraryPhoto): Promise<Photo> {
+  const response = await fetch(src);
+  // An address without a file can answer with a page.
+  const extension = extensionFor(response.headers.get('content-type'));
+  if (!response.ok || !extension) throw new Error(`No image at ${src}`);
+  return shrinkPhoto({ data: new Uint8Array(await response.arrayBuffer()), extension, filename: `photo.${extension}` });
+}
+
+const Library = ({ texts, onPick, onClose }: { texts: LibraryTexts; onPick(photo: Photo): void; onClose(): void }) => {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [photos, setPhotos] = useState<LibraryPhoto[] | null>(null);
+  const [query, setQuery] = useState('');
+  const [problem, setProblem] = useState('');
+  // The photo clicked last. One that arrives after another click, or after closing, is dropped.
+  const turn = useRef(0);
+
+  useEffect(() => {
+    dialog.current?.showModal();
+    fetch('/admin-data/photos.json')
+      .then((response) => response.json() as Promise<LibraryPhoto[]>)
+      .then(setPhotos, () => setProblem(texts.listFailed));
+    return () => void turn.current++;
+  }, []);
+
+  const pick = (photo: LibraryPhoto) => {
+    const mine = ++turn.current;
+    setProblem('');
+    load(photo).then(
+      (picture) => mine === turn.current && onPick(picture),
+      () => mine === turn.current && setProblem(texts.photoFailed)
+    );
+  };
+  const found = (photos ?? []).filter((photo) => matches(photo, query));
+
+  return h(
+    'dialog',
+    { ref: dialog, className: 'admin-library', 'aria-labelledby': 'admin-library-title', onClose },
+    h(
+      'header',
+      null,
+      h('h2', { id: 'admin-library-title' }, texts.title),
+      h('button', { type: 'button', className: 'admin-button', onClick: () => dialog.current?.close() }, texts.close),
+      h('input', {
+        type: 'search',
+        'aria-label': texts.search,
+        placeholder: texts.search,
+        value: query,
+        onChange: (event: { target: HTMLInputElement }) => setQuery(event.target.value),
+      }),
+      h(
+        'p',
+        { className: problem ? 'admin-note admin-note-over' : 'admin-note', role: 'status' },
+        problem || (photos ? texts.count(found.length) : texts.loading)
+      )
+    ),
+    h(
+      'ul',
+      null,
+      found.map((photo) =>
+        h(
+          'li',
+          { key: photo.src },
+          h(
+            'button',
+            { type: 'button', onClick: () => pick(photo), title: photo.alt },
+            h('img', { src: photo.thumb, alt: photo.alt, loading: 'lazy' }),
+            h('span', null, photo.title)
+          )
+        )
+      )
+    )
+  );
+};
+
+/** Adds the button to a photo field. What is stored does not change. */
+export function withLibrary<Field extends { Input: (props: never) => ReactElement | null }>(field: Field, texts: LibraryTexts = TEXTS): Field {
+  const Input = field.Input as unknown as (props: InputProps) => ReactElement | null;
+  const WithLibrary = (props: InputProps) => {
+    const [isOpen, setOpen] = useState(false);
+    // Counts the choices. A field from before the last one may still be making an upload smaller,
+    // and that upload must not replace the choice.
+    const [choice, setChoice] = useState(0);
+    const latest = useRef(choice);
+    const onUpload = (photo: Photo | null) => {
+      if (choice === latest.current) props.onChange(photo);
+    };
+    const onPick = (photo: Photo) => {
+      setChoice(++latest.current);
+      props.onChange(photo);
+      setOpen(false);
+    };
+    return h(
+      Fragment,
+      null,
+      h(Input, { ...props, key: choice, onChange: onUpload }),
+      h('button', { type: 'button', className: 'admin-button admin-library-open', onClick: () => setOpen(true) }, texts.open),
+      isOpen && createPortal(h(Library, { texts, onPick, onClose: () => setOpen(false) }), document.body)
+    );
+  };
+  return { ...field, Input: WithLibrary } as unknown as Field;
+}
