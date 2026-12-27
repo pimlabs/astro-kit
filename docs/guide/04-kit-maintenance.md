@@ -137,7 +137,7 @@ Then:
 
 Sites see `v0.7.0` once that tag exists. GitHub creates a lightweight tag, which the engine reads the same as an annotated one: it lists tags with `git ls-remote --tags --refs` and fetches one with `git clone --branch <tag>`. Afterwards, run `git pull --ff-only` in the laptop checkout that the installed CLI and skill point at.
 
-The laptop alternative, `astro-kit release <level> --push` on an up-to-date `main`, still commits, tags and pushes `main` and the tag in one step, without a pull request. It needs a clone where `.githooks/` is not enabled and a `main` that GitHub does not protect.
+The laptop alternative, `astro-kit release <level> --push` on an up-to-date `main`, still commits, tags and pushes `main` and the tag in one step, without a pull request. It needs a clone where `.githooks/` is not enabled and a `main` that GitHub does not protect, so it does not work on `pimlabs/astro-kit`, where `main` is protected.
 
 ### 8. Update the sites, one at a time
 
