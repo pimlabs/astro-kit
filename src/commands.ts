@@ -1,5 +1,5 @@
 import { $ } from 'bun';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, type Stats, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, type Stats, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   ANSWERS_FILE,
@@ -20,7 +20,7 @@ import {
   writeState,
 } from './kit.ts';
 import { type RenderedFile, renderTree } from './render.ts';
-import { die, git, info, KitError, requireClean, requireRepoRoot, tempDir } from './util.ts';
+import { die, git, info, KitError, requireClean, requireIdentity, requireRepoRoot, tempDir } from './util.ts';
 
 export type Flags = {
   set: string[];
@@ -86,12 +86,59 @@ function ignoredPaths(root: string, paths: string[]): string[] {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * Create `dir`, or take it when it is empty. The caller records each file in `wrote` before writing it, and sets
+ * `repo` before `git init`. `undo` removes only that, and the directories it leaves empty: a commit can wait on a
+ * passphrase or a hook for minutes, and what someone puts in `dir` meanwhile is theirs. It returns what is left.
+ */
+function claimDir(target: string, dir: string) {
+  if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length > 0)) {
+    die(`target exists and is not empty: ${target}`);
+  }
+  const made: string[] = [];
+  for (let d = dir; !existsSync(d); d = dirname(d)) made.push(d);
+  mkdirSync(dir, { recursive: true });
+  const claim = {
+    wrote: new Map<string, Buffer>(),
+    repo: false,
+    undo(): string[] {
+      try {
+        if (claim.repo) rmSync(join(dir, '.git'), { recursive: true, force: true });
+        const subdirs = new Set<string>();
+        for (const [path, data] of claim.wrote) {
+          const abs = join(dir, path);
+          for (let d = dirname(abs); d !== dir; d = dirname(d)) subdirs.add(d);
+          if (!lstatSync(abs, { throwIfNoEntry: false })?.isFile()) continue;
+          const now = readFileSync(abs);
+          // A write that a full disk cut short leaves the start of the file. Anything else was edited since.
+          if (now.equals(data.subarray(0, now.length))) rmSync(abs);
+        }
+        // A child is always longer than its parent, so this goes from the inside out.
+        for (const d of [...[...subdirs].sort((a, b) => b.length - a.length), ...made]) {
+          if (existsSync(d) && readdirSync(d).length === 0) rmdirSync(d);
+        }
+      } catch {
+        // The error that led here is the one to report; what could not be removed is in the list below.
+      }
+      return existsSync(dir) ? readdirSync(dir).sort() : [];
+    },
+  };
+  return claim;
+}
+
 export async function cmdNew(f: Flags, cwd: string) {
   const [target] = f.positional;
   if (!target || f.positional.length > 1) die('usage: astro-kit new <dir> [--set key=value] [--defaults] [--kit <path|url>]');
   const dir = resolve(cwd, target);
-  if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length > 0)) {
-    die(`target exists and is not empty: ${target}`);
+  // Before the questions, so nobody answers them all for a refusal.
+  const probe = claimDir(target, dir);
+  try {
+    probe.repo = true;
+    // The same branch as below: `includeIf "onbranch:main"` can hold the identity.
+    await git(dir, 'init', '-q', '-b', 'main');
+    await requireIdentity(dir, 'new');
+  } finally {
+    probe.undo();
   }
   const src = pickSource(f.kit, undefined, cwd);
   const tag = (await latestTag(src)) ?? die(`kit at ${src} has no vX.Y.Z tag; run 'astro-kit release' in the kit first`);
@@ -99,12 +146,27 @@ export async function cmdNew(f: Flags, cwd: string) {
   const { answers } = resolveAnswers(kit, parseSets(f.set, kit), interactive(f));
   const files = renderTree(join(kit.dir, 'template'), answers);
 
-  mkdirSync(dir, { recursive: true });
-  for (const [path, file] of files) writeFile(dir, path, file);
-  writeState(dir, { kit_version: tag, kit_source: src, answers, excluded: [] });
-  await git(dir, 'init', '-q', '-b', 'main');
-  await git(dir, 'add', '-A');
-  await git(dir, 'commit', '-q', '-m', `Start from astro-kit ${tag}`);
+  const claim = claimDir(target, dir);
+  try {
+    for (const [path, file] of files) {
+      claim.wrote.set(path, file.data);
+      writeFile(dir, path, file);
+    }
+    writeState(dir, { kit_version: tag, kit_source: src, answers, excluded: [] });
+    claim.wrote.set(ANSWERS_FILE, readFileSync(join(dir, ANSWERS_FILE)));
+    claim.repo = true;
+    await git(dir, 'init', '-q', '-b', 'main');
+    await git(dir, 'add', '-A');
+    await git(dir, 'commit', '-q', '-m', `Start from astro-kit ${tag}`);
+  } catch (e) {
+    const left = claim.undo();
+    if (e instanceof KitError) {
+      e.message += left.length
+        ? `\nThe files that 'new' wrote were removed again. Still in ${target}, because they were added or changed meanwhile, or could not be removed: ${left.join(', ')}. Fix the cause, move these away, then run the command again.`
+        : `\nThe files of ${target} were removed again. Fix the cause, then run the command again.`;
+    }
+    throw e;
+  }
 
   info(`created ${target} from astro-kit ${tag} (${files.size} files, first commit made)`);
   // A path that climbs out of cwd reads worse than the absolute one.
@@ -433,6 +495,7 @@ export async function cmdRelease(f: Flags, cwd: string) {
     die(`not the kit repo (kit.yml and bin/astro-kit not found in ${root})`);
   }
   await requireClean(root);
+  await requireIdentity(root, 'release');
   const origin = originOf(root);
   if (f.push && !origin) die('--push needs an origin remote');
   const changelog = join(root, 'CHANGELOG.md');
@@ -460,13 +523,14 @@ export async function cmdRelease(f: Flags, cwd: string) {
   await git(root, 'tag', '-a', next, '-m', next);
   info(`released ${next} (was ${current})`);
   if (f.push) {
-    await git(root, 'push', '-q', 'origin', 'HEAD', next);
+    // Atomic: where main is protected, the tag alone would still land, and sites read tags.
+    await git(root, 'push', '-q', '--atomic', 'origin', 'HEAD', next);
     info(`pushed ${next} to ${origin}`);
   } else if (origin) {
     // Sites read the kit from origin, so an unpushed tag is invisible to new, adopt and update.
-    info(`not pushed; sites will not see ${next} until: git push origin HEAD ${next}`);
+    info(`not pushed; sites will not see ${next} until: git push --atomic origin HEAD ${next}`);
   } else {
-    info(`not pushed. To publish: git push origin HEAD ${next}`);
+    info(`not pushed. To publish: git push --atomic origin HEAD ${next}`);
   }
 }
 

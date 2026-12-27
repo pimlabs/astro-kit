@@ -47,8 +47,9 @@ With `--defaults` or `--set`, a failed check stops the command. In an interactiv
 | message | meaning | fix |
 |---|---|---|
 | `usage: astro-kit new <dir> [--set key=value] [--defaults] [--kit <path\|url>]` | no directory, or more than one | give exactly one directory |
-| `git commit ... failed in <dir>: Author identity unknown` | git does not know your name and email, so `new` could not make the first commit; the files are already written | set `git config --global user.name` and `user.email`, delete the new folder, run `new` again |
 | `target exists and is not empty: s1` | the directory has files, or is a file | pick a new name or an empty directory |
+| `git does not know your name and email, and 'new' makes a commit. Nothing was written. ...` | `new` needs a git identity for its commit | run the two `git config --global` lines the message shows, then the same command again |
+| `git commit ... failed in <dir>: ...`, then `The files of <dir> were removed again.` | git refused the first commit, for example because it could not sign it or a global hook failed | fix what git says, then run the same command again. If the message lists files that are still there, `new` did not write them or they changed since: move them away first |
 
 With no terminal and no `--defaults`, `new` does not ask and does not fail: it silently takes every default. Pass `--set` for anything that matters.
 
@@ -91,13 +92,15 @@ Not errors, but often mistaken for one:
 | `usage: astro-kit release <patch\|minor\|major>` | no bump, or an unknown one | pick one; see [guide/04-kit-maintenance.md](guide/04-kit-maintenance.md#which-bump-when) |
 | `not the kit repo (kit.yml and bin/astro-kit not found in <root>)` | run in a site, or outside the kit | `cd` to the kit repo root |
 | `working tree is not clean (untracked files count); commit or stash first` | uncommitted work in the kit | commit it through a PR first |
+| `git does not know your name and email, and 'release' makes a commit. Nothing was written. ...` | `release` needs a git identity for its commit | run the two `git config --global` lines the message shows, then the same command again |
 | `--push needs an origin remote` | `--push` in a clone with no `origin` | add the remote, or release without `--push` |
 | `CHANGELOG.md not found` | the file is missing | restore it |
 | `CHANGELOG.md has no '## Unreleased' section` | the heading is missing or misspelled | add `## Unreleased` above the newest release |
 | `the '## Unreleased' section of CHANGELOG.md is empty; add a line first` | nothing to release | add a line describing the change |
 | `tests failed; nothing was released` | `bun test ./test` failed | fix the tests; no commit or tag was made |
+| `git push -q --atomic origin HEAD <tag> failed in <root>: ...` | `origin` refused the push, so it has neither the commit nor the tag; your clone has both | to push again: `git push --atomic origin HEAD <tag>`. To undo the release: `git tag -d <tag>`, then `git reset --keep HEAD~1` |
 
-After a release without `--push`, sites cannot see it. The message says so and prints the `git push origin HEAD <tag>` to run.
+After a release without `--push`, sites cannot see it. The message says so and prints the `git push --atomic origin HEAD <tag>` to run.
 
 ## Problems inside a site
 

@@ -11,6 +11,8 @@ The releases up to v0.13.0 were made before this repository was public. They sta
   - The featured photo of an article can be chosen from the photos that are on the site already (`withLibrary()` in `src/kit/photo-library.ts`, managed). It is saved as a copy, like an upload, and a photo in several articles is offered once. Animations are left out. The build makes a copy and a small one of every photo, so it takes longer the first time.
   - Both read `/admin-data/`, which anyone can open. It names no draft, and its photos carry nothing of what the camera wrote into the upload.
   - New sites with `use_blog` have both. **Existing sites with this blog, by hand and optional:** `update` brings the files in `src/kit/`. Run `bun add --exact sharp@0.35.6`, copy `src/pages/admin-data/` from a scratch `astro-kit new --set use_blog=true`, export `imageAt` in `src/lib/articles.ts`, add `Disallow: /admin-data/` in `src/pages/robots.txt.ts`, then call `showDashboard()` at the end of `keystatic.config.ts` and put `withLibrary()` around the photo field in `keystatic/groups/blog.ts`.
+- `astro-kit new` asks git for your name and email before it writes anything, and says how to set them. When a later step fails, such as a signed commit, it removes the files it wrote and nothing else, so the same command can run again. It used to leave a full folder that refused every retry. `release` checks the name and email first too.
+- `astro-kit release --push` pushes the commit and the tag together or not at all. Where `main` is protected, the tag used to land alone, and sites could update to a release that was never merged.
 
 ## v0.14.0 (2026-12-27)
 
