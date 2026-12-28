@@ -48,6 +48,9 @@ export const HOME = /^(\/keystatic(?:\/branch\/[^/]+)?)\/?$/;
 /** The list of articles, on every branch. */
 export const POSTS = /^(\/keystatic(?:\/branch\/[^/]+)?\/collection\/posts)\/?$/;
 
+/** The form of one article, with its slug as it stands in the address. */
+export const POST = /^\/keystatic(?:\/branch\/[^/]+)?\/collection\/posts\/item\/([^/]+)\/?$/;
+
 /** The elements at a place, in the order of the page. */
 export const at = (place: keyof typeof PLACES) => [...document.querySelectorAll<HTMLElement>(PLACES[place].selector)];
 

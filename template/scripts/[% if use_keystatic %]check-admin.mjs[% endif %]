@@ -257,6 +257,11 @@ async function lookAtOurs(page, { isHome, parts, listed }, problems) {
       if (headings !== outlined) problems.push(`the outline has ${outlined} headings and the text ${headings}`);
     }
   }
+  const approve = page.locator('.admin-approval button');
+  if (await approve.count()) {
+    await approve.click();
+    if ((await approve.getAttribute('aria-pressed')) !== 'true') problems.push('the button of the approver does nothing');
+  }
   const open = page.locator('.admin-library-open').first();
   if (await open.count()) {
     await open.click();

@@ -206,6 +206,11 @@ their list. It hears what Keystatic reads in the browser of a signed-in editor, 
 drafts and today's changes without a public file. It needs `columns` on the collection, and
 reads the fields `status`, `publishDate`, `category` and `tags` by those names, in any order.
 
+`keystatic/approvers.json` (`use_approval`) lists who approves articles, by the e-mail address of
+their Keystatic Cloud login. Only the owner decides who is on it. While it lists somebody, `src/kit/approval.ts` holds back,
+in `deploy.yml` only, an article that anybody else saved: look there first when a saved article is not
+on the site. A pull request with saves from the admin needs a merge commit, not a squash.
+
 `allowBulkEdit()` in `keystatic.config.ts` (`use_bulk_edit`) lets an editor change many articles in one
 save. Its calls to Keystatic Cloud are not documented by Keystatic and stand only in
 `src/kit/admin-files.ts`: never write another one elsewhere.

@@ -287,6 +287,7 @@ export const MODULES: Record<string, Record<string, string>> = {
   },
   'src/kit/admin-data.ts': {
     DashboardData: 'Type of `/admin-data/dashboard.json`.',
+    articleKey: 'Stands for the slug of an article in a public file, which must not name one that is not on the site.',
     LibraryPhoto: 'Type of one photo in `/admin-data/photos.json`.',
     PhotoPlace: 'Type of one article in the `usedIn` of a `LibraryPhoto`.',
     countArticles: 'How many articles are live, scheduled and draft. An archived one counts nowhere.',
@@ -300,6 +301,12 @@ export const MODULES: Record<string, Record<string, string>> = {
   'src/kit/admin-sections.ts': {
     articleSection: 'A ready-made block for the text of an article, for `components` of a `fields.mdx` body: its fields, its icon, and what the editor sees in the text.',
     paragraphs: 'Around a `fields.text` with several lines inside such a block, because an empty line would end the block in Markdown.',
+  },
+  'src/kit/admin-approval.ts': {
+    approval: 'A field for `approvedAt` in the schema of the articles: says that an article waits, and lets an approver save it without another change. Its argument replaces the English texts.',
+  },
+  'src/kit/approval.ts': {
+    readApproval: 'For `src/pages/admin-data/dashboard.json.ts`: whether anybody approves, and the articles that this build holds back.',
   },
   'src/kit/admin-bulk-edit.ts': {
     allowBulkEdit: 'Lets an editor tick articles in the list of `withArticleList()` and give them another status or category in one save, with a way back. Called once, in `keystatic.config.ts`. Its argument replaces the English texts.',
@@ -345,12 +352,13 @@ export const INTERNAL_MODULES: Record<string, string> = {
 
 /** Exports of a public module that no starter file has ever imported: they serve managed files and the kit's tests. */
 export const INTERNAL_EXPORTS: Record<string, string[]> = {
+  'src/kit/approval.ts': ['HeldArticle', 'parseApprovers', 'savedBy', 'holdUnapproved', 'isWanted'],
   'src/kit/admin-bulk-edit.ts': ['BulkTexts', 'BulkBarProps'],
   'scripts/sitemap-lastmod.mjs': ['contentFileForRoute'],
-  'src/kit/admin-data.ts': ['matches', 'extensionFor', 'dashboardData'],
+  'src/kit/admin-data.ts': ['matches', 'extensionFor', 'dashboardData', 'isWaitingIn'],
   'src/kit/admin-article-list.ts': ['articleList'],
   'src/kit/article-rows.ts': ['ARTICLE_STATES', 'ArticleRowState', 'ArticleFilters', 'dayOf', 'filterArticles', 'weeksOf', 'shiftMonth'],
-  'src/kit/keystatic-screen.ts': ['PLACES', 'HEADING_NODE', 'HOME', 'POSTS', 'FAILED'],
+  'src/kit/keystatic-screen.ts': ['PLACES', 'HEADING_NODE', 'HOME', 'POSTS', 'POST', 'FAILED'],
   'src/kit/branch-preview.ts': ['previewAlias', 'BranchPreview', 'readPreview'],
   'src/kit/blog.ts': ['SECTION_TAG'],
   'src/kit/article-sections.ts': ['toOneLine', 'fromOneLine'],
@@ -533,6 +541,7 @@ export const branchesInCode = (managed: Map<string, RenderedFile>): string[] =>
 export const READS: Record<string, string> = {
   '.env.example': 'One `NAME=` line per variable. `doctor` checks that `deploy.yml` passes each; the cloud setup copies it to `.env`.',
   'keystatic.config.ts': 'Default-exports the Keystatic config. The admin route, the dev API and the data check import it.',
+  'keystatic/approvers.json': '`{ "approvers": [] }` with the e-mail addresses of the approvers. Without the file, or with an empty list, `approval.ts` holds back nothing.',
   'package.json': '`check-keystatic-version.mjs` reads the two versions of Keystatic.',
   'docs/decisions.md': 'A table whose rows start `| <number> | question | status | answer |`. `url-map.md` cites the numbers, and an answered row can waive a lost head tag. Format: [intake-formats.md](../intake-formats.md#docsdecisionsmd).',
   'public/_redirects': 'Exact rules, one a line. The parity gate reads them; `deploy.yml` asserts `critical_redirects` and the admin fallback.',

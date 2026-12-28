@@ -16,6 +16,8 @@ export interface DashboardData {
   drafts: number;
   /** The names of the categories, by slug. Each has a page of its own. */
   categories?: Record<string, string>;
+  /** With `use_approval`: whether anybody approves, and the articles that wait, as articleKey(). */
+  approval?: { isOn: boolean; waiting: string[] };
   /** The newest articles on the site. */
   latest: { slug: string; title: string; publishDate: string }[];
 }
@@ -23,6 +25,19 @@ export interface DashboardData {
 /** Fetched for each screen that asks: a tab can stay open for days, and the numbers change with every build. */
 export const dashboardData = (): Promise<DashboardData> =>
   fetch('/admin-data/dashboard.json').then((response) => response.json() as Promise<DashboardData>);
+
+/**
+ * Stands for a slug in a public file, which must not name an article that is not on the site. The
+ * admin knows every slug and compares. It keeps out a reader, not somebody who guesses a slug.
+ */
+export function articleKey(slug: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(slug)) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  return hash.toString(36);
+}
+
+/** Whether an approver has to save this article before its last change is on the site. As of the last build. */
+export const isWaitingIn = ({ approval }: Partial<DashboardData>, slug: string): boolean => approval?.waiting.includes(articleKey(slug)) ?? false;
 
 /** One photo in /admin-data/photos.json, read by photo-library.ts. */
 export interface LibraryPhoto {

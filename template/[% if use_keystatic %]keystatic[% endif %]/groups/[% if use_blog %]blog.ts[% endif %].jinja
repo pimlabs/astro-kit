@@ -1,4 +1,7 @@
 import { collection, fields } from '@keystatic/core';
+[% if use_approval -%]
+import { approval } from '../../src/kit/admin-approval';
+[% endif -%]
 import { newestArticlesFirst, outlined } from '../../src/kit/admin-article';
 import { withArticleList } from '../../src/kit/admin-article-list';
 import { counted, section } from '../../src/kit/admin-fields';
@@ -64,7 +67,8 @@ export const blogCollections = {
         description: 'Draft: not on the site. Published: on the site from the publish date. Archived: taken off the site and kept here.[% if intake == 'rebuild' %] Ask a developer before you archive an article from the old site: its address needs a redirect first, or the next update of the site can fail.[% endif %]',
         options: ARTICLE_STATUSES,
         defaultValue: 'draft',
-      }),
+      }),[% if use_approval %]
+      approvedAt: approval(),[% endif %]
       publishDate: fields.date({
         label: 'Publish date',
         description: 'Needed to publish: without a date the article stays off the site. With a date in the future it appears by itself on that day.',

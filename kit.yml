@@ -248,6 +248,15 @@ questions:
     when: "[[ use_blog and use_keystatic ]]"
     default: false
 
+  - name: use_approval
+    type: bool
+    help: >-
+      An article that an editor publishes reaches the site only after an approver
+      saves it too. It stays off until keystatic/approvers.json lists the e-mail
+      addresses of the approvers.
+    when: "[[ use_blog and use_keystatic ]]"
+    default: false
+
   - name: use_widgets
     type: bool
     help: >-

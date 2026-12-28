@@ -30,7 +30,7 @@ export interface BulkTexts {
   noCategory: string;
   alreadySo: string;
   /** What a change means for the site, above the list of articles. */
-  effects: { published: string; draft: string; archived: string; category(name: string): string };
+  effects: { published: string; draft: string; archived: string; category(name: string): string; approval: string };
   onMain: string;
   onBranch(branch: string): string;
   canUndo: string;
@@ -57,7 +57,7 @@ const TEXTS: BulkTexts = {
   stopChoosing: 'Stop choosing',
   chooseAll: 'Choose every article in this list',
   chooseOne: (title) => `Choose ${title}`,
-  openFirst: 'Open this article first and complete it.',
+  openFirst: 'Open this article first, to complete or approve it.',
   hint: 'Tick articles in the list',
   chosen: (articles) => `${many(articles)} chosen`,
   status: 'New status',
@@ -75,6 +75,7 @@ const TEXTS: BulkTexts = {
     draft: 'The articles leave the site, and links to them stop working.',
     archived: 'The articles leave the site, and links to them stop working. Ask a developer first about an article that people find in search results.',
     category: (name) => `The category becomes ${name}. The addresses of the articles stay the same.`,
+    approval: 'Unless you are an approver, what is on the site changes only once an approver has saved it too.',
   },
   onMain: 'Saved as one change. The site follows in a few minutes.',
   onBranch: (branch) => `Saved as one change on the branch ${branch}, so the site does not change yet.`,
@@ -113,8 +114,11 @@ const files = () => (import.meta.env.DEV ? localFiles() : cloudFiles(import.meta
 /** The branch in the address of a page of the admin. `bun run dev` has none. */
 const branchOf = (base: string) => decodeURIComponent(/\/branch\/([^/]+)/.exec(base)?.[1] ?? '');
 
-/** Not one that its own form refuses. */
-const isChoosable = (article: ArticleRow): boolean => !article.isUnreadable && article.title !== '';
+/**
+ * Not one that its own form refuses. Nor one that waits for an approver: a save by an approver
+ * approves the whole article, so its text has to be read first.
+ */
+const isChoosable = (article: ArticleRow): boolean => !article.isUnreadable && !article.isWaiting && article.title !== '';
 
 /** What came of the last change. It outlives the reload that shows the new list, in this tab only. */
 const KEPT = 'admin-bulk-change';
@@ -200,6 +204,7 @@ export interface BulkBarProps {
   categories: [string, string][];
   /** Today, in the time zone of the site. */
   day: string;
+  isApprovalOn: boolean;
   states: Record<ArticleRowState, string>;
   texts: BulkTexts;
   onClear: () => void;
@@ -243,7 +248,7 @@ const Bar = (props: BulkBarProps) => {
 };
 
 /** Names every article and what happens to it. Nothing is saved before the answer. */
-const Question = ({ base, chosen, categories, change, day, states, texts, onClose }: BulkBarProps & { change: Change; onClose: () => void }) => {
+const Question = ({ base, chosen, categories, change, day, isApprovalOn, states, texts, onClose }: BulkBarProps & { change: Change; onClose: () => void }) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const [isBusy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -266,6 +271,7 @@ const Question = ({ base, chosen, categories, change, day, states, texts, onClos
   const effects = [
     change.status ? (texts.effects[change.status as 'published' | 'draft' | 'archived'] ?? '') : '',
     change.category ? texts.effects.category(nameOf(change.category)) : '',
+    isApprovalOn && (change.status ?? 'published') === 'published' ? texts.effects.approval : '',
   ].filter(Boolean);
 
   const save = async () => {

@@ -48,6 +48,20 @@ Internal, and may change in any release: `contentFileForRoute`.
 
 Internal, and may change in any release: `ProviderKey`, `AnalyticsConfig`, `resolveAnalyticsConfig`, `consentVersion`, `CONSENT_STORAGE_KEY`, `CONSENT_MAX_AGE_MS`.
 
+### `src/kit/admin-approval.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `approval` | `function approval(texts: ApprovalTexts = TEXTS)` | A field for `approvedAt` in the schema of the articles: says that an article waits, and lets an approver save it without another change. Its argument replaces the English texts. |
+
+### `src/kit/approval.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `readApproval` | `const readApproval = (root = process.cwd()): { isOn: boolean; held: HeldArticle[] } => ({ isOn: readApprovers(root).length > 0, held: existsSync(join(root, HELD_FILE)) ? (JSON.parse(readFileSync(join(root, HELD_FILE), 'utf8')) as HeldArticle[]) : [], })` | For `src/pages/admin-data/dashboard.json.ts`: whether anybody approves, and the articles that this build holds back. |
+
+Internal, and may change in any release: `HeldArticle`, `parseApprovers`, `savedBy`, `holdUnapproved`, `isWanted`.
+
 ### `src/kit/article-sections.ts`
 
 | Export | Declaration | Use |
@@ -83,7 +97,7 @@ Internal, and may change in any release: `SECTION_TAG`.
 
 | Export | Declaration | Use |
 |---|---|---|
-| `withArticleList` | `function withArticleList<Articles extends Collection<any, any>>(collection: Articles, texts: ListTexts = TEXTS): Articles` | Around the collection of the articles (`posts`): filters, a search in the titles and a calendar above their list. Stored values unchanged. The second argument replaces the English texts. |
+| `withArticleList` | `function withArticleList<Articles extends Collection<any, any>>(collection: Articles, given: GivenTexts = TEXTS): Articles` | Around the collection of the articles (`posts`): filters, a search in the titles and a calendar above their list. Stored values unchanged. The second argument replaces the English texts. |
 
 Internal, and may change in any release: `articleList`.
 
@@ -104,14 +118,15 @@ Internal, and may change in any release: `articleList`.
 
 | Export | Declaration | Use |
 |---|---|---|
-| `DashboardData` | `interface DashboardData { updated: string; timeZone: string; published: number; scheduled: number; drafts: number; categories?: Record<string, string>; latest: { slug: string; title: string; publishDate: string }[]; }` | Type of `/admin-data/dashboard.json`. |
+| `DashboardData` | `interface DashboardData { updated: string; timeZone: string; published: number; scheduled: number; drafts: number; categories?: Record<string, string>; approval?: { isOn: boolean; waiting: string[] }; latest: { slug: string; title: string; publishDate: string }[]; }` | Type of `/admin-data/dashboard.json`. |
+| `articleKey` | `function articleKey(slug: string): string` | Stands for the slug of an article in a public file, which must not name one that is not on the site. |
 | `LibraryPhoto` | `interface LibraryPhoto { src: string; thumb: string; alt: string; title: string; usedIn?: PhotoPlace[]; }` | Type of one photo in `/admin-data/photos.json`. |
 | `PhotoPlace` | `interface PhotoPlace { title: string; path: string; }` | Type of one article in the `usedIn` of a `LibraryPhoto`. |
 | `countArticles` | `function countArticles(files: readonly ArticleState[], published: number, day: string)` | How many articles are live, scheduled and draft. An archived one counts nowhere. |
 | `photosInText` | `function photosInText(markdown: string, shown: readonly string[] = []): { path: string; alt: string }[]` | The photos of a Markdown text, as paths below `src/assets/images/` with their alt text. |
 | `isSamePhoto` | `function isSamePhoto(a: Uint8Array, b: Uint8Array): boolean` | Whether two photos are one picture, from a small colour copy of each. |
 
-Internal, and may change in any release: `matches`, `extensionFor`, `dashboardData`.
+Internal, and may change in any release: `matches`, `extensionFor`, `dashboardData`, `isWaitingIn`.
 
 ### `src/kit/admin-panel.ts`
 
@@ -136,7 +151,7 @@ Internal, and may change in any release: `matches`, `extensionFor`, `dashboardDa
 
 | Export | Declaration | Use |
 |---|---|---|
-| `ArticleRow` | `interface ArticleRow { slug: string; title: string; status: string \| null; publishDate: string \| null; category: string \| null; tags: string[]; isUnreadable?: boolean; }` | Type of one article as `withArticleList()` knows it, drafts included. |
+| `ArticleRow` | `interface ArticleRow { slug: string; title: string; status: string \| null; publishDate: string \| null; category: string \| null; tags: string[]; isWaiting?: boolean; isUnreadable?: boolean; }` | Type of one article as `withArticleList()` knows it, drafts included. |
 | `stateOf` | `function stateOf(row: ArticleRow, day: string): ArticleRowState` | The state of such an article on a given day: `live`, `scheduled`, `draft`, `incomplete`, `archived` or `unreadable`. |
 
 Internal, and may change in any release: `ARTICLE_STATES`, `ArticleRowState`, `ArticleFilters`, `dayOf`, `filterArticles`, `weeksOf`, `shiftMonth`.
@@ -208,7 +223,7 @@ Internal, and may change in any release: `previewAlias`, `BranchPreview`, `readP
 | `showing` | `const showing = noting('shows')` | Notes on a field which element a part of yours adds to the form, so that `check-admin.mjs` looks for it. |
 | `showingInList` | `const showingInList = noting('showsInList')` | The same as `showing`, for what a part of yours adds to the list of the collection the field is in. |
 
-Internal, and may change in any release: `PLACES`, `HEADING_NODE`, `HOME`, `POSTS`, `FAILED`.
+Internal, and may change in any release: `PLACES`, `HEADING_NODE`, `HOME`, `POSTS`, `POST`, `FAILED`.
 
 ### `src/kit/photo-field.ts`
 
@@ -297,6 +312,7 @@ These are starter files: the site owns them and may change them, but the managed
 | `audit/url-map.md` | `scripts/check-parity.mjs`, `scripts/doctor.mjs` | One row per legacy path. Format: [intake-formats.md](../intake-formats.md#auditurl-mapmd). |
 | `docs/decisions.md` | `scripts/check-parity.mjs`, `scripts/doctor.mjs` | A table whose rows start `\| <number> \| question \| status \| answer \|`. `url-map.md` cites the numbers, and an answered row can waive a lost head tag. Format: [intake-formats.md](../intake-formats.md#docsdecisionsmd). |
 | `keystatic.config.ts` | `scripts/check-spec.mjs`, `scripts/check-admin.mjs`, `scripts/check-keystatic-data.mjs`, `src/kit/KeystaticApp.ts`, `src/kit/keystatic-api.ts`, `src/pages/keystatic/[...params].astro` | Default-exports the Keystatic config. The admin route, the dev API and the data check import it. |
+| `keystatic/approvers.json` | `src/kit/approval.ts` | `{ "approvers": [] }` with the e-mail addresses of the approvers. Without the file, or with an empty list, `approval.ts` holds back nothing. |
 | `package.json` | `scripts/check-admin.mjs`, `scripts/check-keystatic-version.mjs` | `check-keystatic-version.mjs` reads the two versions of Keystatic. |
 | `public/_redirects` | `scripts/check-parity.mjs` | Exact rules, one a line. The parity gate reads them; `deploy.yml` asserts `critical_redirects` and the admin fallback. |
 | `spec/design.md` | `scripts/doctor.mjs` | Token rows with a status. Format: [intake-formats.md](../intake-formats.md#specdesignmd). |

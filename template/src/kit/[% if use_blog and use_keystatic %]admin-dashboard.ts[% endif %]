@@ -22,6 +22,8 @@ interface DashboardTexts {
   published: string;
   drafts: string;
   scheduled: string;
+  /** With `use_approval`. Left out, it is in English. */
+  waiting?: string;
   latest: string;
   loading: string;
   failed: string;
@@ -36,6 +38,7 @@ const TEXTS: DashboardTexts = {
   published: 'Published',
   drafts: 'Drafts',
   scheduled: 'Scheduled',
+  waiting: 'Wait for approval',
   latest: 'Newest articles',
   loading: 'Loading the numbers...',
   failed: 'The numbers could not be loaded. Everything below still works.',
@@ -43,7 +46,7 @@ const TEXTS: DashboardTexts = {
 };
 
 /** The filter each number leads to. A list without the filters ignores it. */
-const STATE = { published: 'live', drafts: 'draft', scheduled: 'scheduled' } as const;
+const STATE = { waiting: 'waiting', published: 'live', drafts: 'draft', scheduled: 'scheduled' } as const;
 
 /** `base` is the address of the front page, which names the branch. */
 const Dashboard = ({ texts, base }: { texts: DashboardTexts; base: string }) => {
@@ -55,6 +58,10 @@ const Dashboard = ({ texts, base }: { texts: DashboardTexts; base: string }) => 
   if (!data) return h('p', { className: 'admin-note' }, texts.loading);
   if (data === 'failed') return h('p', { className: 'admin-note' }, texts.failed);
 
+  const tiles = [
+    ...(data.approval?.isOn ? [{ key: 'waiting', count: data.approval.waiting.length, label: texts.waiting ?? TEXTS.waiting } as const] : []),
+    ...(['published', 'drafts', 'scheduled'] as const).map((key) => ({ key, count: data[key], label: texts[key] })),
+  ];
   const articles = `${base}/collection/posts`;
   const format = (date: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(texts.locale, options).format(new Date(date));
@@ -71,9 +78,7 @@ const Dashboard = ({ texts, base }: { texts: DashboardTexts; base: string }) => 
     h(
       'ul',
       { className: 'admin-tiles' },
-      (['published', 'drafts', 'scheduled'] as const).map((key) =>
-        h('li', { key }, h('a', { href: `${articles}?state=${STATE[key]}` }, h('strong', null, data[key]), h('span', null, texts[key])))
-      )
+      tiles.map(({ key, count, label }) => h('li', { key }, h('a', { href: `${articles}?state=${STATE[key]}` }, h('strong', null, count), h('span', null, label))))
     ),
     data.latest.length > 0 && h('h3', null, texts.latest),
     h(

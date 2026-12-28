@@ -10,12 +10,14 @@ export interface ArticleRow {
   publishDate: string | null;
   category: string | null;
   tags: string[];
+  /** Saved by an editor, and not on the site before an approver saves it. As of the last build. */
+  isWaiting?: boolean;
   /** Keystatic cannot open the file, so only its slug is known. */
   isUnreadable?: boolean;
 }
 
 /** In the order of the choices. `incomplete` is published, and not on the site because its title, its date or a slug that can be an address is missing. */
-export const ARTICLE_STATES = ['live', 'scheduled', 'draft', 'incomplete', 'archived', 'unreadable'] as const;
+export const ARTICLE_STATES = ['waiting', 'live', 'scheduled', 'draft', 'incomplete', 'archived', 'unreadable'] as const;
 export type ArticleRowState = (typeof ARTICLE_STATES)[number];
 
 /** The day of a stored date, or null for one that does not exist, such as 2026-02-30. */
@@ -30,6 +32,7 @@ export function stateOf(row: ArticleRow, day: string): ArticleRowState {
   if (row.status === 'archived') return 'archived';
   if (row.status !== 'published') return 'draft';
   if (!row.title || !row.publishDate || !SLUG.test(row.slug)) return 'incomplete';
+  if (row.isWaiting) return 'waiting';
   return isLive(row, day) ? 'live' : 'scheduled';
 }
 

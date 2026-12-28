@@ -1,0 +1,190 @@
+/**
+ * Holds back articles that nobody approved, before the build in deploy.yml:
+ *
+ *   bun src/kit/approval.ts
+ *
+ * Every save in the admin is a commit by Keystatic Cloud that names the person
+ * (`Co-authored-by`). While keystatic/approvers.json lists somebody, an article that
+ * was last saved by somebody else goes back to its last approved version for this
+ * build, with its photos, or to Draft when there is none. Nothing is committed, and
+ * the rest of the site is built as it is: an editor must not be able to stop a deploy.
+ *
+ * What counts, always read along the first parents of main:
+ *   - a commit that is not by Keystatic Cloud is a developer's, and approved. So is the
+ *     merge of a pull request, whatever is in it: an editor cannot merge from the admin.
+ *   - a save is judged by the list at the time of that save. A new list holds back
+ *     nothing that is on the site already, and an approver who leaves takes nothing along.
+ *   - Draft and Archived take effect whoever saves them: they only take something down.
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+const POSTS = 'src/content/posts';
+const PHOTOS = 'src/assets/images/posts';
+const APPROVERS = 'keystatic/approvers.json';
+const HELD_FILE = '.astro/held-articles.json';
+
+/** By id and by name: the address GitHub gives to the app of Keystatic Cloud. */
+const KEYSTATIC_CLOUD = /^(\d+\+)?keystatic-cloud\[bot\]@users\.noreply\.github\.com$/i;
+
+export interface HeldArticle {
+  slug: string;
+  /** Whether an approved version stands in its place. Without one it is a draft. */
+  hasApproved: boolean;
+}
+
+interface Commit {
+  sha: string;
+  author: string;
+  message: string;
+  files: Set<string>;
+  /** New path to old path. */
+  renamed: Map<string, string>;
+}
+
+/** Lowercase e-mail addresses, from the text of keystatic/approvers.json. */
+export function parseApprovers(json: string): string[] {
+  const { approvers } = JSON.parse(json) as { approvers?: unknown };
+  if (!Array.isArray(approvers)) throw new Error(`${APPROVERS}: "approvers" must be a list of e-mail addresses.`);
+  return approvers.map((approver) => String(approver).trim().toLowerCase()).filter(Boolean);
+}
+
+/** The list as it is now. A site that has just turned this on has no file yet, which lists nobody. */
+const readApprovers = (root: string): string[] => {
+  const file = join(root, APPROVERS);
+  return existsSync(file) ? parseApprovers(readFileSync(file, 'utf8')) : [];
+};
+
+/** The e-mail addresses a save names. */
+export const savedBy = (message: string): string[] =>
+  [...message.matchAll(/^co-authored-by:.*<([^<>]+)>\s*$/gim)].map(([, email = '']) => email.trim().toLowerCase());
+
+const statusOf = (article: string) => {
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(article)?.[1] ?? '';
+  return /^status:\s*["']?([^"'\s]+)/m.exec(frontmatter)?.[1] ?? '';
+};
+
+/** Newest first. A merge counts as one commit with all that it brought to the branch. */
+function readCommits(git: (...args: string[]) => string): Commit[] {
+  const log = git('log', '--first-parent', '-m', '-M', '--name-status', '--format=%x1e%H%x1f%ae%x1f%B%x1f', '--', POSTS, PHOTOS);
+  return log
+    .split('\x1e')
+    .slice(1)
+    .map((record) => {
+      const [sha = '', author = '', message = '', changes = ''] = record.split('\x1f');
+      const files = new Set<string>();
+      const renamed = new Map<string, string>();
+      for (const line of changes.split('\n').filter(Boolean)) {
+        const [kind = '', from = '', to] = line.split('\t');
+        files.add(to ?? from);
+        if (to && kind.startsWith('R')) renamed.set(to, from);
+      }
+      return { sha, author, message, files, renamed };
+    });
+}
+
+/** Changes the files below `root`, and returns what it held back. */
+export function holdUnapproved(root = process.cwd()): HeldArticle[] {
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'core.quotepath=off', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1e9 });
+  const at = (sha: string, path: string) => {
+    try {
+      return git('show', `${sha}:${path}`);
+    } catch {
+      return null; // Not in that commit.
+    }
+  };
+
+  if (readApprovers(root).length === 0) return [];
+  // Without the full history an approved version may be out of reach, and a live article would vanish.
+  if (git('rev-parse', '--is-shallow-repository').trim() === 'true') throw new Error('approval: this needs the full git history (fetch-depth: 0).');
+
+  const commits = readCommits(git);
+  const verdicts = new Map<string, boolean>();
+  const isApproved = ({ sha, author, message }: Commit): boolean => {
+    if (!KEYSTATIC_CLOUD.test(author)) return true;
+    const known = verdicts.get(sha);
+    if (known !== undefined) return known;
+    let approvers: string[] = [];
+    let isReadable = true;
+    try {
+      approvers = parseApprovers(at(sha, APPROVERS) ?? '{"approvers":[]}');
+    } catch {
+      isReadable = false;
+    }
+    const people = savedBy(message);
+    const verdict = isReadable && (approvers.length === 0 || (people.length > 0 && people.every((person) => approvers.includes(person))));
+    verdicts.set(sha, verdict);
+    return verdict;
+  };
+
+  const held: (HeldArticle & { restore: { sha: string; path: string; article: string } | null })[] = [];
+  for (const name of readdirSync(join(root, POSTS)).filter((file) => file.endsWith('.md'))) {
+    const slug = name.slice(0, -3);
+    if (statusOf(readFileSync(join(root, POSTS, name), 'utf8')) !== 'published') continue;
+
+    let path = `${POSTS}/${name}`;
+    let isNewest = true;
+    let restore: { sha: string; path: string; article: string } | null = null;
+    let isHeld = false;
+    for (const commit of commits) {
+      const photos = `${PHOTOS}/${path.slice(POSTS.length + 1, -3)}/`;
+      if (!commit.files.has(path) && ![...commit.files].some((file) => file.startsWith(photos))) continue;
+      const approved = isApproved(commit);
+      if (isNewest && approved) break;
+      isNewest = false;
+      isHeld = true;
+      const article = at(commit.sha, path);
+      // Deleted here, and made again later: a new article.
+      if (article === null) break;
+      if (approved || statusOf(article) !== 'published') {
+        restore = { sha: commit.sha, path, article };
+        break;
+      }
+      path = commit.renamed.get(path) ?? path;
+    }
+    if (isHeld) held.push({ slug, hasApproved: restore !== null && statusOf(restore.article) === 'published', restore });
+  }
+
+  // Only now, so that every article above was judged as it is in git.
+  for (const article of held) {
+    const file = join(root, POSTS, `${article.slug}.md`);
+    const { restore } = article;
+    // The address belongs to another article by now.
+    const isTaken = restore !== null && join(root, restore.path) !== file && existsSync(join(root, restore.path));
+    if (!restore || isTaken) {
+      article.hasApproved = false;
+      writeFileSync(file, readFileSync(file, 'utf8').replace(/^status:.*$/m, 'status: draft'));
+      continue;
+    }
+    // A slug that an editor changed is a change like any other: the approved address stays.
+    if (join(root, restore.path) !== file) rmSync(file);
+    writeFileSync(join(root, restore.path), restore.article);
+    const photos = `${PHOTOS}/${restore.path.slice(POSTS.length + 1, -3)}`;
+    if (at(restore.sha, photos) !== null) git('restore', `--source=${restore.sha}`, '--worktree', '--', photos);
+  }
+  return held.map(({ slug, hasApproved }) => ({ slug, hasApproved }));
+}
+
+/** For src/pages/admin-data/dashboard.json.ts: whether anybody approves, and what this build holds back. */
+export const readApproval = (root = process.cwd()): { isOn: boolean; held: HeldArticle[] } => ({
+  isOn: readApprovers(root).length > 0,
+  held: existsSync(join(root, HELD_FILE)) ? (JSON.parse(readFileSync(join(root, HELD_FILE), 'utf8')) as HeldArticle[]) : [],
+});
+
+/**
+ * In GitHub Actions only, on a copy that is thrown away: elsewhere it would undo work on
+ * somebody's disk. Not in the preview of a branch made in the admin, which shows drafts on purpose.
+ */
+export const isWanted = ({ GITHUB_ACTIONS, GITHUB_REF = '' }: Record<string, string | undefined>): boolean =>
+  GITHUB_ACTIONS === 'true' && !GITHUB_REF.startsWith('refs/heads/content/');
+
+if (import.meta.main) {
+  const held = isWanted(process.env) ? holdUnapproved() : [];
+  mkdirSync(dirname(HELD_FILE), { recursive: true });
+  // Written every time: the folder is cached between builds.
+  writeFileSync(HELD_FILE, JSON.stringify(held));
+  for (const { slug, hasApproved } of held) console.log(`approval: ${slug} waits; ${hasApproved ? 'its last approved version is built' : 'it is built as a draft'}.`);
+  if (isWanted(process.env)) console.log(`approval: ${held.length} article(s) held back.`);
+}

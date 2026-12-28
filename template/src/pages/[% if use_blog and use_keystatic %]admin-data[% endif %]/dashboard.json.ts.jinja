@@ -5,7 +5,12 @@
  */
 import type { APIRoute } from 'astro';
 import { getCollection } from 'astro:content';
+[% if use_approval -%]
+import { articleKey, type DashboardData, countArticles } from '../../kit/admin-data';
+import { readApproval } from '../../kit/approval';
+[%- else -%]
 import { type DashboardData, countArticles } from '../../kit/admin-data';
+[%- endif %]
 import { isLive, today } from '../../kit/blog';
 import { getArticles, getCategories } from '../../lib/articles';
 import { TIME_ZONE } from '../../lib/ui';
@@ -13,13 +18,21 @@ import { TIME_ZONE } from '../../lib/ui';
 export const GET: APIRoute = async () => {
   const day = today(TIME_ZONE);
   // In dev and in a preview, getArticles() holds drafts too.
-  const live = (await getArticles()).filter(({ entry }) => isLive(entry.data, day));
+  const live = (await getArticles()).filter(({ entry }) => isLive(entry.data, day));[% if use_approval %]
+  const { isOn, held } = readApproval();
+  // Counted as waiting only: this build has them as drafts.
+  const unseen = new Set(held.filter(({ hasApproved }) => !hasApproved).map(({ slug }) => slug));
+  const files = (await getCollection('posts')).filter(({ id }) => !unseen.has(id)).map((entry) => entry.data);
+[%- else %]
   const files = (await getCollection('posts')).map((entry) => entry.data);
+[%- endif %]
   const data: DashboardData = {
     updated: new Date().toISOString(),
     timeZone: TIME_ZONE,
     ...countArticles(files, live.length, day),
-    categories: Object.fromEntries((await getCategories()).map(({ key, name }) => [key, name])),
+    categories: Object.fromEntries((await getCategories()).map(({ key, name }) => [key, name])),[% if use_approval %]
+    approval: { isOn, waiting: held.map(({ slug }) => articleKey(slug)) },
+[%- endif %]
     latest: live.slice(0, 6).map(({ slug, title, publishDate }) => ({ slug, title, publishDate })),
   };
   return Response.json(data);
