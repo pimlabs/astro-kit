@@ -1,12 +1,12 @@
 import { fields } from '@keystatic/core';
-import { articleSection, paragraphs } from '../src/kit/admin-sections';
+import { articleSection } from '../src/kit/admin-sections';
 
 // The ready-made blocks an editor can put in the text of an article. A key here is the name of
 // the tag in the Markdown, and src/components/ArticleSection.astro prints it: add a block in both.
 // Taking one out here makes the admin refuse every article that still holds it.
 
 const line = (label: string, description?: string) => fields.text({ label, description });
-const text = (description?: string) => paragraphs(fields.text({ label: 'Text', description, multiline: true }));
+const text = (description?: string) => fields.text({ label: 'Text', description, multiline: true });
 
 export const articleSections = {
   Note: articleSection({

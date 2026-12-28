@@ -78,7 +78,7 @@ function referenced(name: string): string | undefined {
  * its name, then its attributes. An attribute may hold a `>`, so the tag ends at the first one
  * outside the quotes.
  */
-export const SECTION_TAG = `<([A-Z][A-Za-z\\d]*)((?:\\s+[A-Za-z]+=(?:"[^"]*"|'[^']*'))*)\\s*/>`;
+export const SECTION_TAG = `<([A-Z][A-Za-z\\d]*)((?:\\s+[A-Za-z_][\\w-]*=(?:"[^"]*"|'[^']*'))*)\\s*/>`;
 
 /** The words of a Markdown text, without its marks, addresses, pictures, headings and blocks. */
 export function plainText(markdown: string): string {

@@ -17,7 +17,7 @@ const { title, heading, text } = props;
 const other = name === 'ReadAlso' ? (await getArticles()).find(({ slug }) => slug === props.post) : undefined;
 const isShown = name === 'Contact' || (name === 'Note' && Boolean(title || text)) || Boolean(other);
 if (!isShown) {
-  console.warn(`[blog] ${Astro.url.pathname}: left out the block ${name} "${props.post ?? ''}", which is empty or not on the site.`);
+  console.warn(`[blog] ${Astro.url.pathname}: left out the block ${name} "${props.post ?? ''}". It is empty, or its article is not on the site, or ArticleSection.astro does not know it.`);
 }
 ---
 

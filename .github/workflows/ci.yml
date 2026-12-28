@@ -87,7 +87,7 @@ jobs:
           cp public/icon-512.png src/assets/images/posts/first/cover.png
           cp public/icon-192.png src/assets/images/posts/draft/cover.png
           echo '{"name":"News"}' > src/data/categories/news.json
-          printf -- '---\ntitle: First\nstatus: published\npublishDate: 2026-01-01\ncategory: news\ncover: posts/first/cover.png\n---\n## One\n\nText.\n\n<Note text="Two > one" />\n\n<ReadAlso post="damaged" />\n' > src/content/posts/first.md
+          printf -- '---\ntitle: First\nstatus: published\npublishDate: 2026-01-01\ncategory: news\ncover: posts/first/cover.png\n---\n## One\n\nText.\n\n<Note title="C:\\\\new" text="Two > one" />\n\n<ReadAlso post="damaged" />\n' > src/content/posts/first.md
           printf -- '---\ntitle: Draft\nstatus: draft\npublishDate: 2026-01-01\ncover: posts/draft/cover.png\n---\n## One\n\nText.\n' > src/content/posts/draft.md
           # Half a photo, which must not stop the build.
           mkdir -p src/assets/images/posts/damaged
@@ -115,6 +115,7 @@ jobs:
           test ! -e dist/blog/draft
           # The blocks of the text became HTML.
           grep -q 'role="note"' dist/blog/first/index.html
+          grep -qF 'C:\new' dist/blog/first/index.html
           grep -q 'href="/blog/damaged/"' dist/blog/first/index.html
           if grep -qE '<(Note|ReadAlso)' dist/blog/first/index.html; then echo "::error::a block is still a tag"; exit 1; fi
           bun run check:dist
