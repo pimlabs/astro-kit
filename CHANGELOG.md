@@ -6,6 +6,16 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 
 ## Unreleased
 
+- An editor can put ready-made blocks in the text of an article: a note, a card that leads to another article, and an invitation with the contact button.
+  - They are under the + in the bar of the editor. The rules are managed, in the new `src/kit/article-sections.ts` and `src/kit/admin-sections.ts`; the blocks themselves are the site's own, in `keystatic/sections.ts` and `src/components/ArticleSection.astro`, so a site can add its own.
+  - A block that points at an article that is not on the site is left out, and the build says so. The summary and the reading time of an article do not count them.
+  - New sites with `use_blog` have them. **Existing sites with this blog, by hand and optional:** `update` brings the files in `src/kit/`. From a scratch `astro-kit new --set use_blog=true`, copy `keystatic/sections.ts` and `ArticleSection.astro`, `ArticleBody.astro` and `ContactBox.astro` from `src/components/`. Then add `components: articleSections` to the `body` field in `keystatic/groups/blog.ts`, `readAlso` to `UI.blog` in `src/lib/ui.ts`, use `<ArticleBody>` for `<Prose>` in `src/pages/blog/[slug].astro`, and take the `:not(:where(.article-section *))` parts of the new `Prose.astro`.
+- New question `use_widgets`, off by default: an editor arranges the blocks of the footer in the admin, and with a blog also blocks beside every article (contact, related or newest articles, categories, a text).
+  - Without it, the footer is code as before. It starts with the footer every site has, and with nothing beside the articles.
+  - All of it is starter files, so **existing sites** get nothing at `update`; `docs/STARTER.md`, section 9, says what to copy.
+
+## v0.16.0 (2026-12-28)
+
 - The kit decides the version of Keystatic, because the admin holds parts of the kit's own that Keystatic does not promise a place for.
   - `.github/dependabot.yml` (managed) leaves `@keystatic/*` alone, **also when the update is a security fix**: that comes with a release of the kit, whose own Dependabot looks for one every weekday.
   - `scripts/check-keystatic-version.mjs` (new, managed) fails `bun run check` when `package.json` has another version than the one this release was tested with, and prints the command that sets it. It does not run in `deploy.yml`, so a save in the admin still goes live.
@@ -23,13 +33,6 @@ The releases up to v0.13.0 were made before this repository was public. They sta
   - The numbers on the front page of the admin lead to the list with that status, and a button there opens the calendar.
   - The photo library says in which articles a photo is used, with a link to each, and finds a photo by any of their titles.
   - New sites with `use_blog` have all of it. **Existing sites with this blog, by hand and optional:** put `withArticleList(...)` around `collection({ ... })` of `posts` in `keystatic/groups/blog.ts`, and copy `src/pages/admin-data/` from a scratch `astro-kit new --set use_blog=true` for the names of the categories and the use of a photo. Without these steps the admin works as before.
-- An editor can put ready-made blocks in the text of an article: a note, a card that leads to another article, and an invitation with the contact button.
-  - They are under the + in the bar of the editor. The rules are managed, in the new `src/kit/article-sections.ts` and `src/kit/admin-sections.ts`; the blocks themselves are the site's own, in `keystatic/sections.ts` and `src/components/ArticleSection.astro`, so a site can add its own.
-  - A block that points at an article that is not on the site is left out, and the build says so. The summary and the reading time of an article do not count them.
-  - New sites with `use_blog` have them. **Existing sites with this blog, by hand and optional:** `update` brings the files in `src/kit/`. From a scratch `astro-kit new --set use_blog=true`, copy `keystatic/sections.ts` and `ArticleSection.astro`, `ArticleBody.astro` and `ContactBox.astro` from `src/components/`. Then add `components: articleSections` to the `body` field in `keystatic/groups/blog.ts`, `readAlso` to `UI.blog` in `src/lib/ui.ts`, use `<ArticleBody>` for `<Prose>` in `src/pages/blog/[slug].astro`, and take the `:not(:where(.article-section *))` parts of the new `Prose.astro`.
-- New question `use_widgets`, off by default: an editor arranges the blocks of the footer in the admin, and with a blog also blocks beside every article (contact, related or newest articles, categories, a text).
-  - Without it, the footer is code as before. It starts with the footer every site has, and with nothing beside the articles.
-  - All of it is starter files, so **existing sites** get nothing at `update`; `docs/STARTER.md`, section 9, says what to copy.
 - `capture` and `audit` keep the full gap between two requests to a host, also when a busy machine holds one up just as it starts. The next one could follow too soon.
 
 ## v0.15.0 (2026-12-28)
