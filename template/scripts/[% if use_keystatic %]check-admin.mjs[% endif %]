@@ -1,0 +1,223 @@
+// Opens the whole admin in a real browser: the front page, and of every collection
+// the list, the empty form and one entry, and every singleton. Managed by astro-kit.
+//
+// An update of Keystatic can move what the kit's own parts hang on. This names the
+// place that is gone (src/kit/keystatic-screen.ts), and uses each part once the way
+// an editor would. Nothing is saved.
+//
+//   bun scripts/check-admin.mjs                    all of it, one or two minutes
+//   bun scripts/check-admin.mjs posts home         only these; 'home' is the front page
+//   bun scripts/check-admin.mjs --keystatic-only   Keystatic's own screens; a part of the kit may fail
+//   exit 0 every screen is in order, 1 at least one is not, 2 cannot run
+//
+// Not in `bun run check` and not in a deploy, because it needs Playwright with
+// Chromium, which is no dependency of this site.
+import { createReader } from '@keystatic/core/reader';
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { FAILED, PLACES } from '../src/kit/keystatic-screen.ts';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const WAIT = 60_000;
+const cannotRun = (why) => {
+  console.error(`check-admin: ${why}`);
+  process.exit(2);
+};
+
+const args = process.argv.slice(2);
+const isOursOff = args.includes('--keystatic-only');
+const only = args.filter((arg) => arg !== '--keystatic-only');
+
+const require = createRequire(import.meta.url);
+const chromium = ['playwright', 'playwright-core'].flatMap((name) => {
+  try {
+    return [require(name).chromium];
+  } catch {
+    return [];
+  }
+})[0];
+if (!chromium) {
+  cannotRun('Playwright is not here. Run: bun add --no-save playwright-core && bunx playwright-core install chromium-headless-shell');
+}
+
+let config;
+try {
+  config = (await import('../keystatic.config.ts')).default;
+} catch (error) {
+  cannotRun(`could not load keystatic.config.ts: ${error.message}`);
+}
+const collections = Object.entries(config.collections ?? {});
+const singletons = Object.entries(config.singletons ?? {});
+const names = ['home', ...collections.map(([name]) => name), ...singletons.map(([name]) => name)];
+const unknown = only.find((name) => !names.includes(name));
+if (unknown) cannotRun(`no screen "${unknown}". There are: ${names.join(', ')}`);
+const isWanted = (name) => only.length === 0 || only.includes(name);
+
+// --- what each screen must show ----------------------------------------------
+
+/** Of a form: its labelled groups and what the kit adds, not of a list that may be empty. */
+function partsOf(schema) {
+  const found = { groups: [], shows: new Set() };
+  for (const field of Object.values(schema)) {
+    for (const selector of field.shows ?? []) found.shows.add(selector);
+    if (field.kind !== 'object') continue;
+    if (field.label) found.groups.push(field.label);
+    const inner = partsOf(field.fields);
+    found.groups.push(...inner.groups);
+    for (const selector of inner.shows) found.shows.add(selector);
+  }
+  return found;
+}
+
+const hasDashboard = /^\s*showDashboard\(/m.test(readFileSync(join(ROOT, 'keystatic.config.ts'), 'utf8'));
+const reader = createReader(ROOT, config);
+const EDITOR = 'form [contenteditable="true"]';
+const form = (name, path, { schema }) => ({
+  name,
+  path,
+  theirs: ['form :is(input, textarea, button)', ...(Object.values(schema).some(({ formKind }) => formKind === 'content') ? [EDITOR] : [])],
+  parts: partsOf(schema),
+});
+
+const screens = [];
+if (isWanted('home')) screens.push({ name: 'home', path: '', theirs: ['main'], isHome: true });
+for (const [name, collection] of collections.filter(([name]) => isWanted(name))) {
+  const [slug] = await reader.collections[name].list();
+  screens.push({ name: `${name}, list`, path: `/collection/${name}`, theirs: [slug ? '[role="grid"] [role="rowheader"]' : 'main'] });
+  screens.push(form(`${name}, new entry`, `/collection/${name}/create`, collection));
+  if (slug) screens.push(form(`${name}, ${slug}`, `/collection/${name}/item/${encodeURIComponent(slug)}`, collection));
+}
+for (const [name, singleton] of singletons.filter(([name]) => isWanted(name))) screens.push(form(name, `/singleton/${name}`, singleton));
+
+/** The colours and sizes of Keystatic's theme that admin.css uses. */
+const themeNames = [...new Set(readFileSync(join(ROOT, 'src/kit/admin.css'), 'utf8').match(/--kui-[\w-]+/g))];
+
+// --- the browser ---------------------------------------------------------------
+
+const port = await new Promise((done, fail) => {
+  const probe = createServer().once('error', fail);
+  probe.listen(0, 'localhost', () => {
+    const { port } = probe.address();
+    probe.close(() => done(port));
+  });
+});
+const ADMIN = `http://localhost:${port}/keystatic`;
+
+// A process group of its own, so that stopping it also stops what it started.
+// --ignore-lock: beside a dev server that may be running already.
+let serverLog = '';
+const server = spawn(process.execPath, ['x', 'astro', 'dev', '--port', String(port), '--ignore-lock'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+for (const stream of [server.stdout, server.stderr]) stream.on('data', (data) => (serverLog = (serverLog + data).slice(-4000)));
+process.on('exit', () => {
+  try {
+    process.kill(-server.pid);
+  } catch {
+    // Already gone.
+  }
+});
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
+
+for (let tries = 0; !(await fetch(`${ADMIN}/`).then(({ ok }) => ok, () => false)); tries++) {
+  if (tries === 60 || server.exitCode !== null) cannotRun(`the dev server did not start.\n${serverLog}`);
+  await new Promise((done) => setTimeout(done, 1000));
+}
+
+const browser = await chromium.launch().catch((error) => cannotRun(`Chromium did not start: ${error.message}`));
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+
+/** The kit's own parts on a screen that is open. */
+async function lookAtOurs(page, { isHome, parts }, problems) {
+  const shows = (selector) => page.locator(selector).first().waitFor({ state: 'attached', timeout: 10_000 }).then(() => true, () => false);
+  const place = async (key) => {
+    if (await shows(PLACES[key].selector)) return true;
+    problems.push(`the place "${key}" is gone, and with it ${PLACES[key].gives}: ${PLACES[key].selector}`);
+    return false;
+  };
+
+  if (isHome) {
+    if (names.length > 1) await place('menuItem');
+    if ((await place('homeCards')) && hasDashboard && !(await shows('.admin-dashboard .admin-tiles a'))) problems.push('the numbers on the front page never came');
+    const lost = await page.evaluate((names) => {
+      const styles = [...document.querySelectorAll('body, body *')].map((element) => getComputedStyle(element));
+      return names.filter((name) => !styles.some((style) => style.getPropertyValue(name).trim()));
+    }, themeNames);
+    if (lost.length > 0) problems.push(`the theme has no ${lost.join(', ')} for src/kit/admin.css`);
+  }
+  if (!parts) return;
+
+  for (const selector of parts.shows) if (!(await shows(selector))) problems.push(`the part ${selector} never came`);
+  if (parts.groups.length > 0) {
+    await place('group');
+    await place('groupLabel');
+  }
+  // From here each part does its work once.
+  const links = page.locator('.admin-links button');
+  for (let index = 0; index < (await links.count()); index++) {
+    const label = await links.nth(index).textContent();
+    await links.nth(index).click();
+    // The button itself keeps the focus, and has the same text, when the link does nothing.
+    const reached = await page.evaluate(() => (document.activeElement?.closest('.admin-links') ? null : document.activeElement?.textContent));
+    if (reached !== label) problems.push(`the link to the section "${label}" goes nowhere`);
+  }
+  if (await page.locator('.admin-outline').count()) {
+    const outlined = await page.locator('.admin-outline li').count();
+    if (outlined === 0 || (await place('editorHeading'))) {
+      const headings = await page.locator(PLACES.editorHeading.selector).count();
+      if (headings !== outlined) problems.push(`the outline has ${outlined} headings and the text ${headings}`);
+    }
+  }
+  const open = page.locator('.admin-library-open').first();
+  if (await open.count()) {
+    await open.click();
+    await page.locator('.admin-library [role="status"]').filter({ hasText: /\d/ }).waitFor({ timeout: WAIT });
+    const photo = page.locator('.admin-library li button').first();
+    if (await photo.count()) {
+      await photo.click();
+      await page.locator('.admin-library').waitFor({ state: 'detached', timeout: WAIT }).catch(() => problems.push('a photo of the site could not be chosen'));
+      if (!(await shows('form img'))) problems.push('the photo that was chosen is not in the form');
+    }
+  }
+}
+
+async function look(screen) {
+  const problems = [];
+  const page = await context.newPage();
+  page.on('pageerror', (error) => problems.push(`error: ${error.message.split('\n')[0]}`));
+  page.on('console', (message) => {
+    if (!isOursOff && message.text().startsWith(FAILED)) problems.push(message.text().split('\n')[0]);
+  });
+  try {
+    await page.goto(ADMIN + screen.path);
+    for (const selector of screen.theirs) {
+      await page.locator(`${selector}:visible`).first().waitFor({ timeout: WAIT }).catch(() => problems.push(`Keystatic never showed ${selector}`));
+    }
+    if (problems.length === 0 && !isOursOff) await lookAtOurs(page, screen, problems);
+  } catch (error) {
+    problems.push(String(error).split('\n')[0]);
+  }
+  await page.close();
+  return [...new Set(problems)];
+}
+
+// The first screen makes Vite prepare the admin, which reloads the page, so it goes
+// alone and does not count.
+await look(screens[0]);
+let failed = 0;
+const queue = [...screens];
+const work = async () => {
+  for (let screen = queue.shift(); screen; screen = queue.shift()) {
+    const problems = await look(screen);
+    if (problems.length === 0) continue;
+    failed++;
+    console.error(`FAIL ${screen.name}\n${problems.map((problem) => `  ${problem}`).join('\n')}`);
+  }
+};
+await Promise.all([work(), work(), work(), work()]);
+await browser.close();
+
+console.log(`check-admin: ${screens.length - failed} of ${screens.length} screens in order${isOursOff ? ", the kit's own parts aside" : ''}.`);
+process.exit(failed > 0 ? 1 : 0);

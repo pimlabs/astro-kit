@@ -9,7 +9,8 @@
 // It does not cover images placed inside a Markdoc or MDX body: that editor
 // has its own upload button.
 import { fields } from '@keystatic/core';
-import { createElement, useRef, useState } from 'react';
+import { type ComponentType, createElement, useRef, useState } from 'react';
+import { ownInput } from './admin-safe';
 import { PHOTO_LIMITS, type PhotoLimits, megabytes, shrinkPhoto } from './photo';
 
 type ImageOptions<IsRequired extends boolean | undefined> = Parameters<typeof fields.image<IsRequired>>[0];
@@ -75,7 +76,7 @@ export function photo<IsRequired extends boolean | undefined = undefined>(
     ...field,
     /** Read by photo-library.ts, whose choices keep to them too. */
     limits: { maxBytes, maxEdge },
-    Input: PhotoInput,
+    Input: ownInput('photo', PhotoInput, field.Input as ComponentType<Props>),
     validate(value: Parameters<typeof field.validate>[0]) {
       if (isUnfinished(value)) throw new Error('The photo is not ready. Wait for it, or choose it again.');
       return field.validate(value);

@@ -18,7 +18,8 @@ afterAll(() => temps.forEach((d) => rmSync(d, { recursive: true, force: true }))
 
 type Given = Record<string, unknown>;
 const render = (given: Given) => renderTree(join(ROOT, 'template'), resolveAnswers(kit, given, false).answers);
-const checksOf = (files: ReturnType<typeof render>) => [...files.keys()].filter((p) => /^scripts\/check-.*\.mjs$/.test(p)).map((p) => p.slice('scripts/'.length));
+/** Every check but the one that needs a browser. */
+const checksOf = (files: ReturnType<typeof render>) => [...files.keys()].filter((p) => /^scripts\/check-(?!admin\.).*\.mjs$/.test(p)).map((p) => p.slice('scripts/'.length));
 
 /** scripts/ of a rendered site, each check a stub. `fail` names the ones that exit 1, `gone` the ones that are not there. */
 function site(given: Given, { fail = [] as string[], gone = [] as string[], dist = true } = {}): string {
@@ -52,6 +53,8 @@ function ciSteps(given: Given) {
 }
 
 const REBUILD = { intake: 'rebuild', legacy_url: 'https://www.example.com' };
+/** Left out of deploy.yml on purpose: a save in the admin must go live also while the version waits. */
+const HERE_ONLY = 'check-keystatic-version.mjs';
 const VARIANTS: Record<string, Given> = {
   defaults: {},
   minimal: { use_keystatic: false, use_analytics: false, use_web3forms: false },
@@ -66,7 +69,9 @@ describe('scripts/check.mjs', () => {
       const dir = site(given);
       const ci = ciSteps(given);
       const source = run(dir), dist = run(dir, '--dist');
-      expect(source.ran.sort()).toEqual(ci.before);
+      expect(ci.before).not.toContain(HERE_ONLY);
+      expect(source.ran.includes(HERE_ONLY)).toBe(given.use_keystatic !== false);
+      expect(source.ran.filter((name) => name !== HERE_ONLY).sort()).toEqual(ci.before);
       expect(dist.ran.sort()).toEqual(ci.after);
       expect([source.code, dist.code]).toEqual([0, 0]);
       const names = new Set([...source.ran, ...dist.ran].map((c) => c.split(' ')[0]));
@@ -80,8 +85,8 @@ describe('scripts/check.mjs', () => {
 
   test('a failed check does not stop the others, and the exit code is 1', () => {
     const r = run(site(REBUILD, { fail: ['check-design.mjs', 'check-spec.mjs'] }));
-    expect(r.ran).toHaveLength(5);
-    expect(r.out).toContain('check: 3 passed, 2 failed: check-design.mjs, check-spec.mjs');
+    expect(r.ran).toHaveLength(6);
+    expect(r.out).toContain('check: 4 passed, 2 failed: check-design.mjs, check-spec.mjs');
     expect(r.code).toBe(1);
   });
 

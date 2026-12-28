@@ -3,7 +3,9 @@
 //
 //   import { newestArticlesFirst, outlined } from '../../src/kit/admin-article';
 import { Fragment, createElement as h, type ReactElement } from 'react';
+import { OwnPart } from './admin-safe';
 import { readingMinutes } from './blog';
+import { at, HEADING_NODE, showing } from './keystatic-screen';
 
 /** Written in by Vite (astro.config.mjs). Not there when bun reads the config. */
 declare const __ARTICLE_ORDER__: string[] | undefined;
@@ -29,16 +31,13 @@ interface EditorState {
 function readEditor({ doc }: EditorState) {
   const headings: { level: number; text: string }[] = [];
   doc.descendants((node) => {
-    if (node.type.name === 'heading') headings.push({ level: node.attrs.level ?? 2, text: node.textContent });
-    return node.type.name !== 'heading';
+    if (node.type.name === HEADING_NODE) headings.push({ level: node.attrs.level ?? 2, text: node.textContent });
+    return node.type.name !== HEADING_NODE;
   });
   return { text: doc.textBetween(0, doc.content.size, ' '), headings };
 }
 
-const goToHeading = (index: number) =>
-  document
-    .querySelectorAll('[contenteditable="true"] :is(h1, h2, h3, h4, h5, h6)')
-    [index]?.scrollIntoView({ block: 'center' });
+const goToHeading = (index: number) => at('editorHeading')[index]?.scrollIntoView({ block: 'center' });
 
 interface OutlineTexts {
   summary(words: number, minutes: number, headings: number): string;
@@ -53,30 +52,34 @@ const TEXTS: OutlineTexts = {
   photos: 'A photo in the text is saved as it is. Make it smaller than 1 MB first.',
 };
 
+const Outline = ({ value, texts }: { value: EditorState; texts: OutlineTexts }) => {
+  const { text, headings } = readEditor(value);
+  const words = text.split(/\s+/).filter(Boolean).length;
+  return h(
+    'details',
+    { className: 'admin-outline' },
+    h('summary', null, texts.summary(words, readingMinutes(text), headings.length)),
+    h(
+      'ol',
+      null,
+      headings.map(({ level, text: heading }, index) =>
+        h('li', { key: index, 'data-level': level }, h('button', { type: 'button', onClick: () => goToHeading(index) }, heading || texts.emptyHeading))
+      )
+    )
+  );
+};
+
 /** Above the body of an entry: how long the text is now, and its headings as links. */
 export function outlined<Field extends { Input: (props: never) => ReactElement | null }>(field: Field, texts: OutlineTexts = TEXTS): Field {
   const Input = field.Input as unknown as (props: { value: unknown }) => ReactElement | null;
-  const Outlined = (props: { value: EditorState }) => {
-    const { text, headings } = readEditor(props.value);
-    const words = text.split(/\s+/).filter(Boolean).length;
-    return h(
+  // The editor stands beside the outline, not inside it, so it stays when the outline fails.
+  const Outlined = (props: { value: EditorState }) =>
+    h(
       Fragment,
       null,
-      h(
-        'details',
-        { className: 'admin-outline' },
-        h('summary', null, texts.summary(words, readingMinutes(text), headings.length)),
-        h(
-          'ol',
-          null,
-          headings.map(({ level, text: heading }, index) =>
-            h('li', { key: index, 'data-level': level }, h('button', { type: 'button', onClick: () => goToHeading(index) }, heading || texts.emptyHeading))
-          )
-        )
-      ),
+      h(OwnPart, { name: 'outline' }, h(Outline, { value: props.value, texts })),
       texts.photos && h('p', { className: 'admin-photo-note' }, texts.photos),
       h(Input, props)
     );
-  };
-  return { ...field, Input: Outlined } as unknown as Field;
+  return showing({ ...field, Input: Outlined } as unknown as Field, '.admin-outline');
 }

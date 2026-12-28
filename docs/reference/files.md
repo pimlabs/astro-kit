@@ -4,7 +4,7 @@
 
 Every path the template renders, once with default answers and once with every boolean question set to true and `intake` set to `rebuild`. "Gated by" lists the questions that, switched off alone (`none` for `intake`), remove the file; `intake=rebuild` means `new` does not bring it either.
 
-## Managed (48)
+## Managed (52)
 
 Kept current by `astro-kit update`.
 
@@ -24,11 +24,13 @@ Kept current by `astro-kit update`.
 | `deploy/RUNBOOK-cloudflare-workers.md` |  | yes | yes |
 | `docs/claude-cloud.md` | `use_claude_cloud` | yes | yes |
 | `public/_headers` |  | yes | yes |
+| `scripts/check-admin.mjs` | `use_keystatic` | yes | yes |
 | `scripts/check-analytics-events.mjs` | `use_analytics` | yes | yes |
 | `scripts/check-design.mjs` |  | yes | yes |
 | `scripts/check-dist-assets.mjs` |  | yes | yes |
 | `scripts/check-dist-seo.mjs` |  | yes | yes |
 | `scripts/check-keystatic-data.mjs` | `use_keystatic` | yes | yes |
+| `scripts/check-keystatic-version.mjs` | `use_keystatic` | yes | yes |
 | `scripts/check-parity.mjs` | `intake=rebuild` | no | yes |
 | `scripts/check-spec.mjs` | `intake` | no | yes |
 | `scripts/check.mjs` |  | yes | yes |
@@ -45,6 +47,7 @@ Kept current by `astro-kit update`.
 | `src/kit/admin-data.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-fields.ts` | `use_keystatic` | yes | yes |
 | `src/kit/admin-menu.ts` | `use_keystatic` | yes | yes |
+| `src/kit/admin-safe.ts` | `use_keystatic` | yes | yes |
 | `src/kit/admin.css` | `use_keystatic` | yes | yes |
 | `src/kit/analytics.test.ts` | `use_analytics` | yes | yes |
 | `src/kit/analytics.ts` | `use_analytics` | yes | yes |
@@ -52,6 +55,7 @@ Kept current by `astro-kit update`.
 | `src/kit/blog.ts` | `use_blog` | no | yes |
 | `src/kit/branch-preview.ts` | `use_keystatic` | yes | yes |
 | `src/kit/keystatic-api.ts` | `use_keystatic` | yes | yes |
+| `src/kit/keystatic-screen.ts` | `use_keystatic` | yes | yes |
 | `src/kit/photo-field.ts` | `use_keystatic` | yes | yes |
 | `src/kit/photo-library.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/photo.ts` | `use_keystatic` | yes | yes |

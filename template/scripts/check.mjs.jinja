@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
-// Runs every scripts/check-*.mjs this site has, so `bun run check` and
-// `bun run check:dist` cover the check scripts deploy.yml runs. The asserts written
-// inside deploy.yml itself run only there.
+// Runs every scripts/check-*.mjs this site has[% if use_keystatic %] except check-admin.mjs, which needs a
+// browser[% endif %], so `bun run check` and `bun run check:dist` cover the check scripts
+// deploy.yml runs. The asserts written inside deploy.yml itself run only there.
 //
 // Managed by astro-kit. package.json belongs to the site and `astro-kit update`
 // never writes it, so a check named only there never reaches an existing site: CI
 // ran it, and no local command did. This file is the list instead, and a kit
-// update keeps it current. deploy.yml still runs each check as a step of its own.
+// update keeps it current. deploy.yml still runs each check as a step of its own[% if use_keystatic %],
+// but for check-keystatic-version.mjs, which must not hold back a save in the admin[% endif %].
 //
 // Every check runs, also after one has failed. One whose file the site deleted or
 // excluded is skipped, and the last line says so. `astro check` is not here: it is
@@ -53,6 +54,7 @@ const checks = withDist
       ['check-design.mjs'],
 [%- if use_keystatic %]
       ['check-keystatic-data.mjs'],
+      ['check-keystatic-version.mjs'],
 [%- endif %]
 [%- if use_analytics %]
       ['check-analytics-events.mjs'],

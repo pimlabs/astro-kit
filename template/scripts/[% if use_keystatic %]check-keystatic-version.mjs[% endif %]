@@ -1,0 +1,40 @@
+// Asserts that package.json has the version of Keystatic that this version of
+// astro-kit was tested with. Managed by astro-kit.
+//
+// The kit adds parts of its own to the admin (src/kit/keystatic-screen.ts), and
+// Keystatic does not promise the places they hang on. So the kit decides the version:
+// it raises it once its CI has opened every screen of the admin in a browser, and
+// Dependabot leaves it alone in this site. package.json belongs to the site and
+// `astro-kit update` never writes it, so this check says when it is behind.
+//
+// Runs in `bun run check` and not in deploy.yml: a save in the admin must still go
+// live while nobody has raised the version yet.
+//
+// To use another version on purpose, delete this file. `astro-kit update` then lists
+// it under `excluded` and does not bring it back.
+//
+//   bun scripts/check-keystatic-version.mjs
+//   exit 0 the tested versions, 1 another one
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const TESTED = {
+  '@keystatic/astro': '6.0.0',
+  '@keystatic/core': '0.6.10',
+};
+
+const { dependencies = {}, devDependencies = {} } = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')
+);
+const other = Object.entries(TESTED).filter(([name, version]) => (dependencies[name] ?? devDependencies[name]) !== version);
+
+if (other.length > 0) {
+  console.error('The admin runs on a version of Keystatic that this version of astro-kit was not tested with:\n');
+  for (const [name, version] of other) {
+    console.error(`  ${name}: ${dependencies[name] ?? devDependencies[name] ?? 'missing'} in package.json, tested with ${version}`);
+  }
+  console.error(`\nRun: bun add --exact ${other.map(([name, version]) => `${name}@${version}`).join(' ')}\nThen commit package.json and bun.lock.`);
+  process.exit(1);
+}
+console.log(`OK: ${Object.entries(TESTED).map((pair) => pair.join(' ')).join(', ')}, as tested by astro-kit.`);

@@ -1,0 +1,41 @@
+// Keeps a part of ours from taking the admin down. Without this, one error in a
+// panel makes React remove the whole form around it, and the editor cannot work.
+//
+//   import { OwnPart, ownInput } from './admin-safe';
+//   h(OwnPart, { name: 'outline' }, h(Outline, props))   nothing in its place
+//   Input: ownInput('photo', PhotoInput, field.Input)    Keystatic's own field in its place
+//
+// It covers what a part draws. An error in a click or a request leaves the page as
+// it is, so each part handles those itself.
+import { Component, type ComponentType, createElement as h, type ReactNode } from 'react';
+import { reportFailure } from './keystatic-screen';
+
+interface OwnPartProps {
+  /** For the console. */
+  name: string;
+  /** Shown once the part has failed. Nothing by default. */
+  fallback?: ReactNode;
+  children?: ReactNode;
+}
+
+export class OwnPart extends Component<OwnPartProps, { hasFailed: boolean }> {
+  override state = { hasFailed: false };
+
+  static getDerivedStateFromError() {
+    return { hasFailed: true };
+  }
+
+  override componentDidCatch(error: unknown) {
+    reportFailure(this.props.name, error);
+  }
+
+  override render() {
+    return this.state.hasFailed ? this.props.fallback : this.props.children;
+  }
+}
+
+/** An `Input` of ours, with Keystatic's own in its place when it fails. The value stays in the form. */
+export const ownInput =
+  <Props extends object>(name: string, Ours: ComponentType<Props>, Theirs: ComponentType<Props>) =>
+  (props: Props) =>
+    h(OwnPart, { name, fallback: h(Theirs, props) }, h(Ours, props));

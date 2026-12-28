@@ -13,6 +13,11 @@
 # belongs to the site, so a new major of astro or wrangler is raised here by
 # hand, once the kit's CHANGELOG says the kit supports it.
 #
+# Keystatic is not raised here at all, also not for a security fix. The admin has
+# parts of the kit's own in it, so a new version comes with a release of the kit,
+# whose CI has opened every screen with it. `bun run check` then names the version
+# and the command.
+#
 # A pull request runs no deploy job, so a Dependabot pull request builds
 # nothing until someone pushes it to a preview/ branch or merges it.
 version: 2
@@ -35,6 +40,7 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "@keystatic/*"
     groups:
       packages:
         patterns: ["*"]

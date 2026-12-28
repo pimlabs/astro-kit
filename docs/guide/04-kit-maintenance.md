@@ -85,9 +85,19 @@ Nothing there reaches GitHub. Do not use `--kit` on a real site, because update 
 Push the branch and open a PR in `pimlabs/astro-kit`. The kit's CI (`.github/workflows/ci.yml`) runs two jobs:
 
 - **engine**: `bun install --frozen-lockfile`, then `bun test --parallel=4 ./test`.
-- **starter**: exports the commit into a throwaway repo, tags it, generates a site in seven variants (defaults; minimal, with Keystatic, analytics and Web3Forms off; Indonesian with `zone_route`; intake `new`; intake `rebuild`; a blog; a blog without the admin), and runs `bun install`, `bun run check`, `bun test` and `bun run build` in each.
+- **starter**: exports the commit into a throwaway repo, tags it, generates a site in seven variants (defaults; minimal, with Keystatic, analytics and Web3Forms off; Indonesian with `zone_route`; intake `new`; intake `rebuild`; a blog; a blog without the admin), and runs `bun install`, `bun run check`, `bun test` and `bun run build` in each. In the defaults and the blog it also opens every screen of the admin in Chromium, and in the blog once more with every part of the kit broken, where Keystatic's own screens must still open.
 
 Merge when both are green.
+
+### Raising Keystatic
+
+Sites do not raise it themselves: Dependabot skips it there, and a site's `bun run check` asks for the version of its kit release. So a security fix reaches no site before the kit releases it: take one up the day it is proposed.
+
+Dependabot looks every day and opens a pull request here that raises `.github/keystatic/package.json`. That one stays red, because the version stands in two more places it cannot read.
+
+1. On a branch of your own, set the version in `.github/keystatic/package.json`, in `template/package.json.jinja` and in `TESTED` of `check-keystatic-version.mjs`. A test fails while they differ.
+2. Open the pull request. Dependabot closes its own once yours is merged. The admin steps of the starter job name every place that is gone; repair it in `src/kit/keystatic-screen.ts`.
+3. Give the command for existing sites in the CHANGELOG line. After a release, sign in once on a deployed site: CI does not cover Keystatic Cloud.
 
 ### 7. Release
 

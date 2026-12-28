@@ -127,6 +127,13 @@ Internal, and may change in any release: `matches`, `extensionFor`.
 |---|---|---|
 | `menuIconStyle` | `function menuIconStyle(set: IconSet, names: Record<string, string>): string` | The style that gives the items of the admin menu their icons. `keystatic/menu-icons.ts` default-exports its result. |
 
+### `src/kit/admin-safe.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `OwnPart` | `class OwnPart extends Component<OwnPartProps, { hasFailed: boolean }>` | Around a part of your own in the admin: when it fails, `fallback` or nothing stands in its place and the rest of the screen stays. |
+| `ownInput` | `const ownInput = <Props extends object>(name: string, Ours: ComponentType<Props>, Theirs: ComponentType<Props>) => (props: Props) => h(OwnPart, { name, fallback: h(Theirs, props) }, h(Ours, props))` | An `Input` of your own for a Keystatic field, with Keystatic's own in its place when it fails. |
+
 ### `src/kit/branch-preview.ts`
 
 | Export | Declaration | Use |
@@ -141,6 +148,16 @@ Internal, and may change in any release: `previewAlias`, `BranchPreview`, `readP
 |---|---|---|
 | `prerender` | `const prerender = false` | Always `false`: it is a server endpoint, mounted by `astro.config.mjs` under `astro dev` only. |
 | `ALL` | `const ALL = makeHandler({ config: keystaticConfig })` | Keystatic's local storage API, at `/api/keystatic/[...params]`. |
+
+### `src/kit/keystatic-screen.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `at` | `const at = (place: keyof typeof PLACES) => [...document.querySelectorAll<HTMLElement>(PLACES[place].selector)]` | The elements at a named place on Keystatic's screen, in the order of the page. The names can change with a version of Keystatic. |
+| `reportFailure` | `const reportFailure = (part: string, error: unknown) => console.error(FAILED, part, error)` | Writes the failure of a part to the console, where `check-admin.mjs` finds it. |
+| `showing` | `const showing = <Field extends object>(field: Field, selector: string): Field => ({ ...field, shows: [...((field as { shows?: string[] }).shows ?? []), selector], })` | Notes on a field which element a part of yours adds to the form, so that `check-admin.mjs` looks for it. |
+
+Internal, and may change in any release: `PLACES`, `HEADING_NODE`, `HOME`, `FAILED`.
 
 ### `src/kit/photo-field.ts`
 
@@ -205,11 +222,13 @@ Run them from the site root with the bun version in `bun_version`.
 
 | Command | Run by | What it does | Exits |
 |---|---|---|---|
+| `bun scripts/check-admin.mjs [--keystatic-only] [screen...]` | `bun run check:admin`, and the CI of the kit | Opens every screen of the admin in Chromium and uses each part the kit adds, without saving. Names the place on Keystatic's screen that is gone. Needs Playwright, which is no dependency of the site. `--keystatic-only` leaves the kit's own parts aside. | `0` every screen is in order; `1` at least one is not; `2` cannot run |
 | `bun scripts/check-analytics-events.mjs` | `bun run check:events`, `deploy.yml` unless `ci_check_events` is false | Compares the event names the code fires with `src/lib/analytics-events.ts`. | `0` they agree; `1` drift, or a name GA4 would refuse; `2` cannot run |
 | `bun scripts/check-design.mjs` | `bun run check:design`, `deploy.yml` | Holds `src/` to the scale, budgets, contrast pairs and allowed names in `src/styles/global.css`. Only reports while that file has no `@contrast`, `@budget` or `@allow` line. | `0` clean, or report only; `1` a rule fails |
 | `bun scripts/check-dist-assets.mjs [--dist <dir>]` | `bun run check:dist`, `deploy.yml` | Finds images in `dist/` that nothing references. | `0` none; `1` at least one; `2` no build to read |
 | `bun scripts/check-dist-seo.mjs [--dist <dir>]` | `bun run check:dist`, `deploy.yml` | Checks the head and the one h1 of every indexable page, and the sitemap. | `0` clean; `1` a rule fails; `2` no build to read |
 | `bun scripts/check-keystatic-data.mjs` | `bun run check:data`, `deploy.yml` | Opens every Keystatic entry through Keystatic's own reader. | `0` every entry opens; `1` one does not; `2` cannot run, or the config declares nothing |
+| `bun scripts/check-keystatic-version.mjs` | `bun run check` | Compares the versions of Keystatic in `package.json` with the ones this version of the kit was tested with, and prints the command that sets them. | `0` the same; `1` another version |
 | `bun scripts/check-parity.mjs [--dist] [--production]` | `bun run check:parity`, `bun run gate`, `deploy.yml` | The parity gate of a rebuild: no legacy URL, audited feature or head tag (ownership code, share image, structured data, large icon) is lost. | `0` passes; `1` a STRUCTURE finding or an unknown option; with `--production`, also a PARITY finding |
 | `bun scripts/check-spec.mjs [--dist] [--production]` | `bun run check:spec`, `bun run gate`, `deploy.yml` | The spec gate: only approved content ships. | `0` passes; `1` a STRUCTURE finding or an unknown option; with `--production`, also an APPROVAL finding |
 | `bun scripts/check.mjs [--dist [--production]]` | `bun run check` and `bun run check:dist` | Runs every `scripts/check-*.mjs` the site has: the ones that read source files, or with `--dist` the ones that read the build. `--production` goes to the spec and parity gates. `deploy.yml` runs the same checks as steps of their own. | `0` every check passes; `1` at least one does not; the others still ran; `2` no build to read, or an unknown option |
@@ -226,7 +245,8 @@ These are starter files: the site owns them and may change them, but the managed
 | `.env.example` | `scripts/claude-cloud-setup.sh`, `scripts/doctor.mjs` | One `NAME=` line per variable. `doctor` checks that `deploy.yml` passes each; the cloud setup copies it to `.env`. |
 | `audit/url-map.md` | `scripts/check-parity.mjs`, `scripts/doctor.mjs` | One row per legacy path. Format: [intake-formats.md](../intake-formats.md#auditurl-mapmd). |
 | `docs/decisions.md` | `scripts/check-parity.mjs`, `scripts/doctor.mjs` | A table whose rows start `\| <number> \| question \| status \| answer \|`. `url-map.md` cites the numbers, and an answered row can waive a lost head tag. Format: [intake-formats.md](../intake-formats.md#docsdecisionsmd). |
-| `keystatic.config.ts` | `scripts/check-spec.mjs`, `scripts/check-keystatic-data.mjs`, `src/kit/KeystaticApp.ts`, `src/kit/keystatic-api.ts`, `src/pages/keystatic/[...params].astro` | Default-exports the Keystatic config. The admin route, the dev API and the data check import it. |
+| `keystatic.config.ts` | `scripts/check-spec.mjs`, `scripts/check-admin.mjs`, `scripts/check-keystatic-data.mjs`, `src/kit/KeystaticApp.ts`, `src/kit/keystatic-api.ts`, `src/pages/keystatic/[...params].astro` | Default-exports the Keystatic config. The admin route, the dev API and the data check import it. |
+| `package.json` | `scripts/check-keystatic-version.mjs` | `check-keystatic-version.mjs` reads the two versions of Keystatic. |
 | `public/_redirects` | `scripts/check-parity.mjs` | Exact rules, one a line. The parity gate reads them; `deploy.yml` asserts `critical_redirects` and the admin fallback. |
 | `spec/design.md` | `scripts/doctor.mjs` | Token rows with a status. Format: [intake-formats.md](../intake-formats.md#specdesignmd). |
 | `spec/features.md` | `scripts/check-parity.mjs` | Feature rows with `replaces`. Format: [intake-formats.md](../intake-formats.md#specfeaturesmd). |

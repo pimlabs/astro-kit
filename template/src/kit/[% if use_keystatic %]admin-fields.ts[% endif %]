@@ -9,15 +9,18 @@
 // in the language of its editors.
 import { type BasicFormField, type ComponentSchema, fields, type SlugFormField } from '@keystatic/core';
 import { createElement as h, type ReactElement } from 'react';
+import { OwnPart } from './admin-safe';
+import { at, showing } from './keystatic-screen';
 
 type Shown = BasicFormField<null> & { label: string };
 type TextField = SlugFormField<string, string, string, null>;
 
-const shown = (label: string, Input: () => ReactElement): Shown => ({ ...fields.empty(), label, Input });
+const shown = (label: string, selector: string, Part: () => ReactElement): Shown =>
+  showing({ ...fields.empty(), label, Input: () => h(OwnPart, { name: label }, h(Part)) }, selector);
 
 /** A heading above the fields that follow it, under a schema key that starts with "_". */
 export function section(label: string, description?: string): Shown {
-  return shown(label, () =>
+  return shown(label, '.admin-section', () =>
     h(
       'div',
       { className: 'admin-section' },
@@ -29,9 +32,9 @@ export function section(label: string, description?: string): Shown {
 
 /** Finds a heading of `section()`, or the label Keystatic prints above a group of fields. */
 function goTo(label: string) {
-  const heading = [
-    ...document.querySelectorAll<HTMLElement>('form [data-admin-section], form [role="group"] > [id$="-label"]'),
-  ].find((element) => element.textContent === label);
+  const heading = [...document.querySelectorAll<HTMLElement>('form [data-admin-section]'), ...at('groupLabel')].find(
+    (element) => element.textContent === label
+  );
   heading?.scrollIntoView({ block: 'start' });
   // Moves the keyboard along with the view.
   heading?.setAttribute('tabindex', '-1');
@@ -46,7 +49,7 @@ export function withLinks<Schema extends Record<string, ComponentSchema>>(schema
   const labels = Object.entries(schema).flatMap(([key, field]) =>
     (key.startsWith('_') || field.kind === 'object') && 'label' in field && field.label ? [field.label] : []
   );
-  const _links = shown(label, () =>
+  const _links = shown(label, '.admin-links button', () =>
     h(
       'nav',
       { className: 'admin-links', 'aria-label': label },
@@ -56,10 +59,10 @@ export function withLinks<Schema extends Record<string, ComponentSchema>>(schema
   return { _links, ...schema };
 }
 
-const withNote = (field: TextField, note: (value: string) => ReactElement | null): TextField => ({
-  ...field,
-  Input: (props) => h('div', null, field.Input(props), note(props.value)),
-});
+function withNote(field: TextField, name: string, note: (value: string) => ReactElement | null): TextField {
+  const Note = ({ value }: { value: string }) => note(value);
+  return { ...field, Input: (props) => h('div', null, field.Input(props), h(OwnPart, { name }, h(Note, { value: props.value }))) };
+}
 
 const countText = (length: number, ideal: number) =>
   length > ideal
@@ -76,10 +79,11 @@ export function counted(
   after = '',
   text: (length: number, ideal: number) => string = countText
 ): TextField {
-  return withNote(field, (value) => {
+  const withCount = withNote(field, 'character count', (value) => {
     const length = value.length + after.length;
     return h('p', { className: length > ideal ? 'admin-note admin-note-over' : 'admin-note' }, text(length, ideal));
   });
+  return showing(withCount, '.admin-note');
 }
 
 /**
@@ -88,7 +92,7 @@ export function counted(
  * root-relative address. For a whole entry, use Keystatic's own `previewUrl`.
  */
 export function pageLink(field: TextField, path: (value: string) => string, text = 'View this page on the site'): TextField {
-  return withNote(field, (value) =>
+  return withNote(field, 'link to the page', (value) =>
     value
       ? h('p', { className: 'admin-note' }, h('a', { href: path(value), target: '_blank', rel: 'noreferrer' }, text))
       : null

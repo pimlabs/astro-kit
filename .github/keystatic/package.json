@@ -1,0 +1,9 @@
+{
+  "name": "keystatic-watch",
+  "description": "Nothing installs this. Dependabot reads it, and proposes here the Keystatic version that sites get with a release of the kit.",
+  "private": true,
+  "dependencies": {
+    "@keystatic/astro": "6.0.0",
+    "@keystatic/core": "0.6.10"
+  }
+}
