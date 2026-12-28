@@ -6,6 +6,8 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 
 ## Unreleased
 
+## v0.16.0 (2026-12-28)
+
 - The kit decides the version of Keystatic, because the admin holds parts of the kit's own that Keystatic does not promise a place for.
   - `.github/dependabot.yml` (managed) leaves `@keystatic/*` alone, **also when the update is a security fix**: that comes with a release of the kit, whose own Dependabot looks for one every weekday.
   - `scripts/check-keystatic-version.mjs` (new, managed) fails `bun run check` when `package.json` has another version than the one this release was tested with, and prints the command that sets it. It does not run in `deploy.yml`, so a save in the admin still goes live.
