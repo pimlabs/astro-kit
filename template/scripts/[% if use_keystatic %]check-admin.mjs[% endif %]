@@ -129,9 +129,6 @@ for (let tries = 0; !(await fetch(`${ADMIN}/`).then(({ ok }) => ok, () => false)
 
 const browser = await chromium.launch().catch((error) => cannotRun(`Chromium did not start: ${error.message}`));
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-// Keystatic writes an entry in a folder as item/a%2Fb. The dev server has no page there, and the
-// real site answers with the admin (public/_redirects), so do that here too.
-await context.route(/\/keystatic\/.*%2F/i, async (route) => route.fulfill({ response: await route.fetch({ url: `${ADMIN}/` }) }));
 
 /** The filters and the calendar above a list, which hear what Keystatic reads and must know every entry. */
 async function lookAtList(page, name, { shows, place }, problems) {
@@ -219,6 +216,9 @@ async function look(screen) {
     if (!isOursOff && message.text().startsWith(FAILED)) problems.push(message.text().split('\n')[0]);
   });
   try {
+    // An entry in a folder (a/b), which `astro dev` answers with 404 although a click in the
+    // list opens it. Every address of the admin is the same page, so give it that of the front.
+    if (screen.path.includes('%2F')) await page.route(ADMIN + screen.path, (route) => route.continue({ url: `${ADMIN}/` }));
     await page.goto(ADMIN + screen.path);
     for (const selector of screen.theirs) {
       await page.locator(`${selector}:visible`).first().waitFor({ timeout: WAIT }).catch(() => problems.push(`Keystatic never showed ${selector}`));

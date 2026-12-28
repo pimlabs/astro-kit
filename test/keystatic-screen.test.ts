@@ -42,8 +42,9 @@ test('the Dependabot of the kit watches the version that sites get', () => {
   const watched = JSON.parse(read('keystatic/package.json')).dependencies;
   const { dependencies } = JSON.parse(text('package.json'));
   expect(watched).toEqual(Object.fromEntries(Object.entries(dependencies).filter(([name]) => name.startsWith('@keystatic/'))));
-  const { updates } = Bun.YAML.parse(read('dependabot.yml')) as { updates: { directory: string }[] };
-  expect(updates.map(({ directory }) => directory)).toContain('/.github/keystatic');
+  const { updates } = Bun.YAML.parse(read('dependabot.yml')) as { updates: { directory: string; cooldown?: object }[] };
+  // Without the cooldown line, a security fix is proposed three days late.
+  expect(updates.find(({ directory }) => directory === '/.github/keystatic')?.cooldown).toEqual({ exclude: ['*'] });
 });
 
 test('the Dependabot of a site leaves Keystatic alone', () => {

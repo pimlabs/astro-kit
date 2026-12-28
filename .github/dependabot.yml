@@ -1,8 +1,8 @@
 # Keeps the commit SHAs that pin every GitHub Action in .github/workflows
 # current. A tag can be moved to other code; a SHA cannot.
 #
-# Also watches Keystatic, every day. Sites do not raise it themselves, not even for a
-# security fix, so it has to be seen here. Dependabot cannot read a template, hence
+# Also watches Keystatic, every weekday, which is what `daily` means. Sites do not raise
+# it themselves, not even for a security fix, so it has to be seen here. Dependabot cannot read a template, hence
 # the small package.json. Its pull request fails CI until the template has the same
 # version: docs/guide/04-kit-maintenance.md, "Raising Keystatic".
 version: 2
@@ -18,10 +18,8 @@ updates:
   - package-ecosystem: npm
     directory: /.github/keystatic
     schedule:
-      # Not `daily`, which leaves out the weekend.
-      interval: cron
-      cronjob: "0 1 * * *"
-    # A new version is otherwise held back for three days, also without this block.
+      interval: daily
+    # Without this a new version is held back for 3 days, a security fix too.
     cooldown:
       exclude: ["*"]
     groups:
