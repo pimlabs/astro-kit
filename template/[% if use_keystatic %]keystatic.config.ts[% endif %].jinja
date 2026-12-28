@@ -5,6 +5,9 @@ import { blogCollections } from './keystatic/groups/blog';
 import { contactSingletons } from './keystatic/groups/contact';
 import { legalSingletons } from './keystatic/groups/legal';
 import { settingsSingletons } from './keystatic/groups/settings';
+[%- if use_blog %]
+import { showDashboard } from './src/kit/admin-dashboard';
+[%- endif %]
 
 /**
  * Keystatic admin schema. This file only does storage, cloud, navigation and
@@ -69,3 +72,8 @@ export default config({
     ...settingsSingletons,
   },
 });
+[%- if use_blog %]
+
+// Numbers and the newest articles on the front page. Take this line out for none.
+showDashboard();
+[%- endif %]

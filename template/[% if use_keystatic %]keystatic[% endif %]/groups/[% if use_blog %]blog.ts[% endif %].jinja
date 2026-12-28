@@ -5,6 +5,7 @@ import { branchPreview } from '../../src/kit/branch-preview';
 import { ARTICLE_STATUSES, SLUG } from '../../src/kit/blog';
 import { photoName } from '../../src/kit/photo';
 import { photo } from '../../src/kit/photo-field';
+import { withLibrary } from '../../src/kit/photo-library';
 
 // Read by `src/content.config.ts` (the shape) and `src/lib/articles.ts` (the
 // rules). `path` and `format` here must match the globs there.
@@ -84,7 +85,7 @@ export const blogCollections = {
         collection: 'tags',
       }),
       _image: section('Featured image'),
-      cover: photo({ label: 'Photo', description: 'Above the article, on its card, and when someone shares the link.', ...image }),
+      cover: withLibrary(photo({ label: 'Photo', description: 'Above the article, on its card, and when someone shares the link.', ...image })),
       coverAlt: fields.text({
         label: 'Alt text',
         description: 'What the photo shows, in one short sentence. Read out to blind visitors. Empty: the photo is only decoration.',

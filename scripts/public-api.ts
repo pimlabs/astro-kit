@@ -259,6 +259,19 @@ export const MODULES: Record<string, Record<string, string>> = {
     outlined: 'A body field with the length and the headings of its text above it. Stored value unchanged. The second argument replaces the English texts.',
     newestArticlesFirst: 'For `parseSlugForSort` of the articles: the list opens with the newest one. Needs `__ARTICLE_ORDER__` in `astro.config.mjs`.',
   },
+  'src/kit/admin-dashboard.ts': {
+    showDashboard: 'Puts the numbers and the newest articles above the cards on the front page of the admin. Called once, in `keystatic.config.ts`. Its argument replaces the English texts.',
+  },
+  'src/kit/photo-library.ts': {
+    withLibrary: 'A photo field with a button that offers the photos on the site. A choice is saved as a copy, like an upload. The second argument replaces the English texts.',
+  },
+  'src/kit/admin-data.ts': {
+    DashboardData: 'Type of `/admin-data/dashboard.json`.',
+    LibraryPhoto: 'Type of one photo in `/admin-data/photos.json`.',
+    countArticles: 'How many articles are live, scheduled and draft. An archived one counts nowhere.',
+    isSamePhoto: 'Whether two photos are one picture, from a small colour copy of each.',
+    photosInText: 'The photos of a Markdown text, as paths below `src/assets/images/` with their alt text.',
+  },
   'src/kit/article-order.mjs': {
     articleOrder: 'The slugs of the articles on the site, newest first, for `__ARTICLE_ORDER__`.',
   },
@@ -298,6 +311,7 @@ export const INTERNAL_MODULES: Record<string, string> = {
 /** Exports of a public module that no starter file has ever imported: they serve managed files and the kit's tests. */
 export const INTERNAL_EXPORTS: Record<string, string[]> = {
   'scripts/sitemap-lastmod.mjs': ['contentFileForRoute'],
+  'src/kit/admin-data.ts': ['matches', 'extensionFor'],
   'src/kit/branch-preview.ts': ['previewAlias', 'BranchPreview', 'readPreview'],
   'src/kit/photo.ts': ['Photo', 'PhotoLimits', 'PHOTO_LIMITS', 'megabytes', 'withExtension', 'fitWithin', 'shrinkPhoto'],
   'src/kit/analytics.ts': ['ProviderKey', 'AnalyticsConfig', 'resolveAnalyticsConfig', 'consentVersion', 'CONSENT_STORAGE_KEY', 'CONSENT_MAX_AGE_MS'],

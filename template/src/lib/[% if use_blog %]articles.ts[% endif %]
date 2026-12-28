@@ -65,7 +65,7 @@ const images = import.meta.glob<{ default: ImageMetadata }>('../assets/images/**
   caseSensitive: false,
 });
 
-async function imageAt(path: string, owner: string): Promise<ImageMetadata | null> {
+export async function imageAt(path: string, owner: string): Promise<ImageMetadata | null> {
   if (!path) return null;
   const load = images[`../assets/images/${path}`];
   if (load) return (await load()).default;

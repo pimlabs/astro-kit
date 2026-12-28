@@ -73,6 +73,8 @@ export function photo<IsRequired extends boolean | undefined = undefined>(
 
   return {
     ...field,
+    /** Read by photo-library.ts, whose choices keep to them too. */
+    limits: { maxBytes, maxEdge },
     Input: PhotoInput,
     validate(value: Parameters<typeof field.validate>[0]) {
       if (isUnfinished(value)) throw new Error('The photo is not ready. Wait for it, or choose it again.');

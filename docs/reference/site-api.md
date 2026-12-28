@@ -75,11 +75,35 @@ Internal, and may change in any release: `ProviderKey`, `AnalyticsConfig`, `reso
 | `newestArticlesFirst` | `const newestArticlesFirst = (slug: string): number => places.get(slug) ?? -1` | For `parseSlugForSort` of the articles: the list opens with the newest one. Needs `__ARTICLE_ORDER__` in `astro.config.mjs`. |
 | `outlined` | `outlined` | A body field with the length and the headings of its text above it. Stored value unchanged. The second argument replaces the English texts. |
 
+### `src/kit/admin-dashboard.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `showDashboard` | `function showDashboard(texts: DashboardTexts = TEXTS): void` | Puts the numbers and the newest articles above the cards on the front page of the admin. Called once, in `keystatic.config.ts`. Its argument replaces the English texts. |
+
+### `src/kit/admin-data.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `DashboardData` | `interface DashboardData { updated: string; timeZone: string; published: number; scheduled: number; drafts: number; latest: { slug: string; title: string; publishDate: string }[]; }` | Type of `/admin-data/dashboard.json`. |
+| `LibraryPhoto` | `interface LibraryPhoto { src: string; thumb: string; alt: string; title: string; }` | Type of one photo in `/admin-data/photos.json`. |
+| `countArticles` | `function countArticles(files: readonly ArticleState[], published: number, day: string)` | How many articles are live, scheduled and draft. An archived one counts nowhere. |
+| `photosInText` | `function photosInText(markdown: string, shown: readonly string[] = []): { path: string; alt: string }[]` | The photos of a Markdown text, as paths below `src/assets/images/` with their alt text. |
+| `isSamePhoto` | `function isSamePhoto(a: Uint8Array, b: Uint8Array): boolean` | Whether two photos are one picture, from a small colour copy of each. |
+
+Internal, and may change in any release: `matches`, `extensionFor`.
+
 ### `src/kit/article-order.mjs`
 
 | Export | Declaration | Use |
 |---|---|---|
 | `articleOrder` | `function articleOrder(root = process.cwd())` | The slugs of the articles on the site, newest first, for `__ARTICLE_ORDER__`. |
+
+### `src/kit/photo-library.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `withLibrary` | `withLibrary` | A photo field with a button that offers the photos on the site. A choice is saved as a copy, like an upload. The second argument replaces the English texts. |
 
 ### `src/kit/KeystaticApp.ts`
 

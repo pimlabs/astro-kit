@@ -212,6 +212,18 @@ Every trap below builds green and deploys green; the damage shows up later or ne
 - Fix: use the two placeholder rules `/keystatic/:section` and `/keystatic/:section/*`, both to `/keystatic/` with 200, placed last.
 - Check: `[ -d src/pages/keystatic ] && { grep -nE '^/keystatic/\*' public/_redirects; grep -qE '^/keystatic/:section' public/_redirects || echo "MISSING placeholder rules"; }`
 
+### file-below-admin-fallback
+- Symptom: a file the build writes below `/keystatic/` answers with the admin page on the deployed site.
+- Why it is silent: `/keystatic/:section/*` in `public/_redirects` is a rewrite with status 200, and on Workers Static Assets it answers before the file does. `astro dev` and `bun run preview` do not read that rule, so there the file loads. Seen with `wrangler dev`.
+- Fix: give the admin's own files another folder, such as `/admin-data/`, and disallow it in `robots.txt`.
+- Check: `find dist/keystatic -type f ! -name index.html 2>/dev/null`  (review: any file it lists is hidden)
+
+### upload-served-as-is
+- Symptom: anyone can download the photo as the editor uploaded it, with the camera's data and sometimes the place in it.
+- Why it is silent: every page shows the resized copy, which carries none of that. A list that reads `.src` of an image module, such as one for a photo picker, serves the original beside it, and a check that looks for unused images sees that the list names it. Found on one site in this lineage, in the first version of its photo library.
+- Fix: list `(await getImage({ src: image, width, format: 'webp' })).src`, never `image.src`.
+- Check: `grep -rnE "\.src\b" src/pages --include='*.json.ts' 2>/dev/null`  (review: each one reads a result of `getImage`, or an SVG)
+
 ### keystatic-admin-indexable
 - Symptom: the admin shell can be crawled and indexed.
 - Why it is silent: it is a static page like any other, and nothing marks it private.

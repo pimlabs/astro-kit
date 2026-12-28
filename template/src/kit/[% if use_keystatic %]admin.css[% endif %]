@@ -160,3 +160,204 @@ form [role='group'] [role='group'] > [id$='-label'] {
 .admin-outline button:hover {
   text-decoration: underline;
 }
+
+/* The front page of the admin (admin-dashboard.ts) and the photos to choose from (photo-library.ts). */
+.admin-dashboard,
+.admin-library {
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-text-regular-size);
+  color: var(--kui-color-foreground-neutral);
+}
+
+.admin-dashboard :is(h2, h3),
+.admin-library h2 {
+  margin: 0;
+  font-size: var(--kui-typography-text-medium-size);
+  font-weight: 600;
+}
+
+.admin-dashboard {
+  margin-bottom: 40px;
+}
+
+.admin-dashboard h3 {
+  margin: 28px 0 4px;
+}
+
+.admin-dashboard ul,
+.admin-library ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-dashboard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.admin-button {
+  border: 1px solid var(--kui-color-border-neutral);
+  border-radius: 6px;
+  padding: 6px 12px;
+  background: var(--kui-color-background-surface);
+  color: var(--kui-color-foreground-neutral);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.admin-button:hover {
+  background: var(--kui-color-background-surface-secondary);
+}
+
+.admin-button.admin-library-open {
+  margin-top: 8px;
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-text-regular-size);
+}
+
+.admin-dashboard .admin-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.admin-tiles a {
+  display: grid;
+  gap: 2px;
+  border: 1px solid var(--kui-color-border-neutral);
+  border-radius: 8px;
+  padding: 14px 16px;
+  background: var(--kui-color-background-canvas);
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-tiles a:hover {
+  border-color: var(--kui-color-foreground-neutral-secondary);
+}
+
+.admin-tiles strong {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.admin-tiles span,
+.admin-latest time {
+  color: var(--kui-color-foreground-neutral-secondary);
+}
+
+.admin-latest li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--kui-color-border-neutral);
+  padding: 10px 0;
+}
+
+.admin-latest a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-latest a:hover {
+  text-decoration: underline;
+}
+
+.admin-latest time {
+  flex: none;
+}
+
+.admin-library {
+  box-sizing: border-box;
+  width: min(1080px, calc(100vw - 32px));
+  height: min(800px, calc(100vh - 32px));
+  border: 0;
+  border-radius: 12px;
+  padding: 0;
+  background: var(--kui-color-background-canvas);
+}
+
+.admin-library[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-library::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+.admin-library header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--kui-color-border-neutral);
+  padding: 16px 20px 12px;
+}
+
+.admin-library header :is(input, p) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.admin-library input {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--kui-color-border-neutral);
+  border-radius: 6px;
+  padding: 9px 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.admin-library ul {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  align-content: start;
+  gap: 16px;
+  overflow: auto;
+  padding: 16px 20px 20px;
+}
+
+.admin-library li button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--kui-typography-text-small-size);
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-library li img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border-radius: 6px;
+  background: var(--kui-color-background-surface-secondary);
+  object-fit: contain;
+}
+
+.admin-library li button:hover img {
+  outline: 2px solid var(--kui-color-foreground-neutral-secondary);
+}
+
+.admin-library li span {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 6px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
