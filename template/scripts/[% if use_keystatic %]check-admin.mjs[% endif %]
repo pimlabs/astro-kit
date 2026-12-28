@@ -159,12 +159,16 @@ async function lookAtOurs(page, { isHome, parts }, problems) {
   for (let index = 0; index < (await links.count()); index++) {
     const label = await links.nth(index).textContent();
     await links.nth(index).click();
-    if ((await page.evaluate(() => document.activeElement?.textContent)) !== label) problems.push(`the link to the section "${label}" goes nowhere`);
+    // The button itself keeps the focus, and has the same text, when the link does nothing.
+    const reached = await page.evaluate(() => (document.activeElement?.closest('.admin-links') ? null : document.activeElement?.textContent));
+    if (reached !== label) problems.push(`the link to the section "${label}" goes nowhere`);
   }
-  const outlined = await page.locator('.admin-outline li').count();
-  if (outlined > 0 && (await place('editorHeading'))) {
-    const headings = await page.locator(PLACES.editorHeading.selector).count();
-    if (headings !== outlined) problems.push(`the outline has ${outlined} headings and the text ${headings}`);
+  if (await page.locator('.admin-outline').count()) {
+    const outlined = await page.locator('.admin-outline li').count();
+    if (outlined === 0 || (await place('editorHeading'))) {
+      const headings = await page.locator(PLACES.editorHeading.selector).count();
+      if (headings !== outlined) problems.push(`the outline has ${outlined} headings and the text ${headings}`);
+    }
   }
   const open = page.locator('.admin-library-open').first();
   if (await open.count()) {

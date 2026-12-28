@@ -157,7 +157,7 @@ Internal, and may change in any release: `previewAlias`, `BranchPreview`, `readP
 | `reportFailure` | `const reportFailure = (part: string, error: unknown) => console.error(FAILED, part, error)` | Writes the failure of a part to the console, where `check-admin.mjs` finds it. |
 | `showing` | `const showing = <Field extends object>(field: Field, selector: string): Field => ({ ...field, shows: [...((field as { shows?: string[] }).shows ?? []), selector], })` | Notes on a field which element a part of yours adds to the form, so that `check-admin.mjs` looks for it. |
 
-Internal, and may change in any release: `PLACES`, `HOME`, `FAILED`.
+Internal, and may change in any release: `PLACES`, `HEADING_NODE`, `HOME`, `FAILED`.
 
 ### `src/kit/photo-field.ts`
 

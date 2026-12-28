@@ -7,12 +7,12 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 ## Unreleased
 
 - The kit decides the version of Keystatic, because the admin holds parts of the kit's own that Keystatic does not promise a place for.
-  - `.github/dependabot.yml` (managed) leaves `@keystatic/*` alone, **also when the update is a security fix**: that comes with a release of the kit. The alert still shows on GitHub.
+  - `.github/dependabot.yml` (managed) leaves `@keystatic/*` alone, **also when the update is a security fix**: that comes with a release of the kit, whose own Dependabot looks for one every day.
   - `scripts/check-keystatic-version.mjs` (new, managed) fails `bun run check` when `package.json` has another version than the one this release was tested with, and prints the command that sets it. It does not run in `deploy.yml`, so a save in the admin still goes live.
   - **Existing sites with Keystatic, by hand:** run `bun run check` after `update`. Where it asks for it, run the command it prints, now `bun add --exact @keystatic/astro@6.0.0 @keystatic/core@0.6.10`. To stay on another version on purpose, delete the check.
 - `scripts/check-admin.mjs` (new, managed) opens every screen of the admin in a browser, uses each part the kit adds, and names the place on Keystatic's screen that is gone. The CI of the kit runs it, so a version of Keystatic that breaks the admin does not get into a release.
   - New sites run it with `bun run check:admin`. In an existing site: `bun scripts/check-admin.mjs`, or add the script to `package.json`. It needs Playwright and says how to get it.
-- A part of the kit that fails in the admin no longer takes the whole form with it. The outline and a character count go away, a photo field falls back to Keystatic's own, and the dashboard says that its numbers could not be loaded.
+- A part of the kit that fails in the admin no longer takes the whole form with it. The outline, a heading or a character count goes away, a photo field falls back to Keystatic's own, and the dashboard says that its numbers could not be loaded.
   - `OwnPart` and `ownInput()` in the new `src/kit/admin-safe.ts` do this, also for parts of your own.
   - What the kit relies on in Keystatic's screen stands in one file, the new `src/kit/keystatic-screen.ts`.
 

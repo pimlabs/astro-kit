@@ -321,7 +321,7 @@ export const INTERNAL_MODULES: Record<string, string> = {
 export const INTERNAL_EXPORTS: Record<string, string[]> = {
   'scripts/sitemap-lastmod.mjs': ['contentFileForRoute'],
   'src/kit/admin-data.ts': ['matches', 'extensionFor'],
-  'src/kit/keystatic-screen.ts': ['PLACES', 'HOME', 'FAILED'],
+  'src/kit/keystatic-screen.ts': ['PLACES', 'HEADING_NODE', 'HOME', 'FAILED'],
   'src/kit/branch-preview.ts': ['previewAlias', 'BranchPreview', 'readPreview'],
   'src/kit/photo.ts': ['Photo', 'PhotoLimits', 'PHOTO_LIMITS', 'megabytes', 'withExtension', 'fitWithin', 'shrinkPhoto'],
   'src/kit/analytics.ts': ['ProviderKey', 'AnalyticsConfig', 'resolveAnalyticsConfig', 'consentVersion', 'CONSENT_STORAGE_KEY', 'CONSENT_MAX_AGE_MS'],

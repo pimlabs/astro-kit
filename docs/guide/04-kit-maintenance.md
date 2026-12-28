@@ -91,10 +91,12 @@ Merge when both are green.
 
 ### Raising Keystatic
 
-Sites do not raise it themselves: Dependabot skips it there, and a site's `bun run check` asks for the version of its kit release. So look for a new version now and then, and at once for a security fix. Nothing in this repository proposes it.
+Sites do not raise it themselves: Dependabot skips it there, and a site's `bun run check` asks for the version of its kit release. So a security fix reaches no site before the kit releases it: take one up the day it is proposed.
 
-1. Set the same versions in `template/package.json.jinja` and in `TESTED` of `check-keystatic-version.mjs`. A test fails while they differ.
-2. Open the pull request. The admin steps of the starter job name every place that is gone; repair it in `src/kit/keystatic-screen.ts`.
+Dependabot looks every day and opens a pull request here that raises `.github/keystatic/package.json`. That one stays red, because the version stands in two more places it cannot read.
+
+1. On a branch of your own, set the version in `.github/keystatic/package.json`, in `template/package.json.jinja` and in `TESTED` of `check-keystatic-version.mjs`. A test fails while they differ.
+2. Open the pull request. Dependabot closes its own once yours is merged. The admin steps of the starter job name every place that is gone; repair it in `src/kit/keystatic-screen.ts`.
 3. Give the command for existing sites in the CHANGELOG line. After a release, sign in once on a deployed site: CI does not cover Keystatic Cloud.
 
 ### 7. Release

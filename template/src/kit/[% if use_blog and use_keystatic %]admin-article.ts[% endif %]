@@ -5,7 +5,7 @@
 import { Fragment, createElement as h, type ReactElement } from 'react';
 import { OwnPart } from './admin-safe';
 import { readingMinutes } from './blog';
-import { at, showing } from './keystatic-screen';
+import { at, HEADING_NODE, showing } from './keystatic-screen';
 
 /** Written in by Vite (astro.config.mjs). Not there when bun reads the config. */
 declare const __ARTICLE_ORDER__: string[] | undefined;
@@ -31,8 +31,8 @@ interface EditorState {
 function readEditor({ doc }: EditorState) {
   const headings: { level: number; text: string }[] = [];
   doc.descendants((node) => {
-    if (node.type.name === 'heading') headings.push({ level: node.attrs.level ?? 2, text: node.textContent });
-    return node.type.name !== 'heading';
+    if (node.type.name === HEADING_NODE) headings.push({ level: node.attrs.level ?? 2, text: node.textContent });
+    return node.type.name !== HEADING_NODE;
   });
   return { text: doc.textBetween(0, doc.content.size, ' '), headings };
 }

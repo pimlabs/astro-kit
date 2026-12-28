@@ -31,6 +31,9 @@ export const PLACES = {
   },
 } as const;
 
+/** What the document of the editor calls a heading. */
+export const HEADING_NODE = 'heading';
+
 /** The front page of the admin: /keystatic, and /keystatic/branch/<name>. */
 export const HOME = /^\/keystatic(\/branch\/[^/]+)?\/?$/;
 

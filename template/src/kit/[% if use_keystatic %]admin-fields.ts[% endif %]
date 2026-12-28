@@ -15,8 +15,8 @@ import { at, showing } from './keystatic-screen';
 type Shown = BasicFormField<null> & { label: string };
 type TextField = SlugFormField<string, string, string, null>;
 
-const shown = (label: string, selector: string, Input: () => ReactElement): Shown =>
-  showing({ ...fields.empty(), label, Input }, selector);
+const shown = (label: string, selector: string, Part: () => ReactElement): Shown =>
+  showing({ ...fields.empty(), label, Input: () => h(OwnPart, { name: label }, h(Part)) }, selector);
 
 /** A heading above the fields that follow it, under a schema key that starts with "_". */
 export function section(label: string, description?: string): Shown {

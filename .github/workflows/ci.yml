@@ -125,6 +125,24 @@ jobs:
           bunx playwright-core install chromium-headless-shell
           cd "$RUNNER_TEMP/site"
           bun run check:admin
+      # A part that does nothing raises no error, so the check has to notice it by itself.
+      - name: Check that a silent failure is noticed
+        if: matrix.name == 'blog'
+        working-directory: ${{ runner.temp }}/site
+        env:
+          NODE_PATH: ${{ github.workspace }}/node_modules
+        run: |
+          must_fail() { # <screen> <message>
+            if out=$(bun run check:admin "$1" 2>&1); then echo "::error::nothing noticed on $1"; exit 1; fi
+            echo "$out"
+            grep -qF "$2" <<< "$out"
+          }
+          cp -r src/kit "$RUNNER_TEMP/kit-files"
+          sed -i 's/^function goTo(label: string) {/&\n  return;/' src/kit/admin-fields.ts
+          must_fail siteSettings 'goes nowhere'
+          sed -i "s/HEADING_NODE = 'heading'/HEADING_NODE = 'other'/" src/kit/keystatic-screen.ts
+          must_fail posts 'the outline has 0 headings and the text 1'
+          cp -r "$RUNNER_TEMP/kit-files/." src/kit/
       # Each part of the kit throws while it draws. Keystatic's own screens must still open.
       - name: Open every screen with the parts of the kit broken
         if: matrix.name == 'blog'

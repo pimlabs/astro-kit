@@ -1,7 +1,7 @@
 // What keeps an update of Keystatic from breaking the admin: the tested version, and one list of
 // the places the kit relies on. The browser half is scripts/check-admin.mjs, run by ci.yml.
 import { afterAll, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadKit, resolveAnswers } from '../src/kit.ts';
@@ -37,7 +37,16 @@ test('another version is named, with the command that sets the tested one', () =
   }
 });
 
-test('Dependabot leaves Keystatic alone', () => {
+test('the Dependabot of the kit watches the version that sites get', () => {
+  const read = (path: string) => readFileSync(join(ROOT, '.github', path), 'utf8');
+  const watched = JSON.parse(read('keystatic/package.json')).dependencies;
+  const { dependencies } = JSON.parse(text('package.json'));
+  expect(watched).toEqual(Object.fromEntries(Object.entries(dependencies).filter(([name]) => name.startsWith('@keystatic/'))));
+  const { updates } = Bun.YAML.parse(read('dependabot.yml')) as { updates: { directory: string }[] };
+  expect(updates.map(({ directory }) => directory)).toContain('/.github/keystatic');
+});
+
+test('the Dependabot of a site leaves Keystatic alone', () => {
   const { updates } = Bun.YAML.parse(text('.github/dependabot.yml')) as { updates: { 'package-ecosystem': string; ignore: object[] }[] };
   // No `update-types`: with it, a security fix would still be proposed.
   expect(updates.find((update) => update['package-ecosystem'] === 'bun')!.ignore).toContainEqual({ 'dependency-name': '@keystatic/*' });
