@@ -6,6 +6,8 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 
 ## Unreleased
 
+## v0.15.0 (2026-12-28)
+
 - The admin of a site with `use_blog` shows how the site stands, and offers the photos that are on it.
   - The front page of the admin starts with the number of live, draft and scheduled articles, the newest ones and a button to write one (`src/kit/admin-dashboard.ts`, managed). It is a panel of our own above Keystatic's cards; take `showDashboard()` out of `keystatic.config.ts` for none.
   - The featured photo of an article can be chosen from the photos that are on the site already (`withLibrary()` in `src/kit/photo-library.ts`, managed). It is saved as a copy, like an upload, and a photo in several articles is offered once. Animations are left out. The build makes a copy and a small one of every photo, so it takes longer the first time.
