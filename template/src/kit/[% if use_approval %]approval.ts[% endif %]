@@ -83,7 +83,8 @@ function readCommits(git: (...args: string[]) => string): Commit[] {
       const [sha = '', author = '', message = '', changes = ''] = record.split('\x1f');
       const files = new Set<string>();
       const renamed = new Map<string, string>();
-      const [added, deleted]: [string[], string[]] = [[], []];
+      const added: string[] = [];
+      const deleted: string[] = [];
       for (const line of changes.split('\n').filter(Boolean)) {
         const [kind = '', from = '', to] = line.split('\t');
         files.add(from).add(to ?? from);
