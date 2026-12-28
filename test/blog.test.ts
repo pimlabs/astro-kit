@@ -208,6 +208,17 @@ test('an article that Keystatic refuses is in the list, and leaves the others as
   expect(rows.map((article: object) => list.stateOf(article, '2026-03-02'))).toEqual(['draft', 'incomplete', 'incomplete', 'unreadable', 'unreadable']);
 });
 
+test('the numbers of the dashboard are read again for each screen', async () => {
+  let builds = 0;
+  const { fetch } = globalThis;
+  globalThis.fetch = (async () => Response.json({ published: ++builds })) as unknown as typeof fetch;
+  try {
+    expect([await admin.dashboardData(), await admin.dashboardData()]).toEqual([{ published: 1 }, { published: 2 }]);
+  } finally {
+    globalThis.fetch = fetch;
+  }
+});
+
 test('a day that does not exist is no date', () => {
   for (const date of ['2026-13-01', '2026-02-30', 'soon', '', null]) expect(list.dayOf(date), `${date}`).toBeNull();
   expect(list.dayOf('2026-02-28T08:00:00+07:00')).toBe('2026-02-28');
