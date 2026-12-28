@@ -157,12 +157,18 @@ form.
   - A rule in `public/_redirects` wins, an address that `audit/url-map.md` calls `gone` stays gone, and an
     address that has a page gets no rule. What is left out for another reason stands in the build log as a warning.
   - With `use_approval`, the older addresses lead to the slug that is on the site while a new one waits,
-    with a 302. An article that was never approved takes no address from another one.
+    with a 302.
   - Outside the admin, an article or a category counts as renamed only when its text or its title stayed
     the same. A developer who replaces `event-2025.md` with a similar `event-2026.md` has deleted one and
     added another, although `git log` shows a rename. In the admin, one save is always one article.
+  - The build also adds a rule for the whole blog to `dist/_headers`, so that a browser asks again each
+    time. It would keep a 301 for good otherwise, and go in a circle once an editor takes a new slug back.
+    A blog at `/` gets no such rule.
+  - An article counts as on the site from its `publishDate`, and once it was approved or the list of approvers
+    was emptied. Before that it takes no address from another one.
   - When several articles had one address, the last one that was on the site there decides. After a
-    `git pull` that was pushed to `main`, git no longer tells for sure which one that was.
+    `git pull` that was pushed to `main`, git no longer tells for sure which one that was. The same with
+    `use_approval` when both of them wait at once.
   - An article set back to Draft gets none: its addresses answer 404 until it is published or deleted, and the
     build log names them.
   - Not covered: the later pages of a list (`/blog/page/3/`), and a slug changed outside the admin together

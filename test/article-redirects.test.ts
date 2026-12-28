@@ -15,7 +15,7 @@ const text = (path: string) => site.get(path)!.data.toString();
 const dir = mkdtempSync(join(tmpdir(), 'astro-kit-redirects-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 for (const name of ['article-redirects.mjs', 'approval.ts']) writeFileSync(join(dir, name), text(`src/kit/${name}`));
-const { addRules, chooseRules, wantedRules } = await import(join(dir, 'article-redirects.mjs'));
+const { addHeaders, addRules, chooseRules, wantedRules } = await import(join(dir, 'article-redirects.mjs'));
 const { holdUnapproved } = await import(join(dir, 'approval.ts'));
 
 const BOT = 'keystatic-cloud[bot] <127914443+keystatic-cloud[bot]@users.noreply.github.com>';
@@ -31,7 +31,7 @@ const write = (path: string, text: string) => {
 };
 const remove = (path: string) => rmSync(join(root, path));
 const post = (slug: string, status = 'published', category = 'news', words = slug) =>
-  write(`${POSTS}/${slug}.md`, `---\ntitle: ${slug}\nstatus: ${status}\ncategory: ${category}\n---\n${`${words} `.repeat(60)}\n`);
+  write(`${POSTS}/${slug}.md`, `---\ntitle: ${slug}\nstatus: ${status}\npublishDate: 2026-01-01\ncategory: ${category}\n---\n${`${words} `.repeat(60)}\n`);
 const move = (from: string, to: string) => renameSync(join(root, `${POSTS}/${from}.md`), join(root, `${POSTS}/${to}.md`));
 const save = () => (git('add', '-A'), git('commit', '-qm', 'work'));
 /** One save in the admin. */
@@ -56,7 +56,7 @@ describe('an article', () => {
     post('one');
     post('two', 'published', '"gone"');
     // The next line is not the category.
-    write(`${POSTS}/three.md`, '---\nstatus: "published"\ncategory:\ntags:\n  - x\n---\nText.\n');
+    write(`${POSTS}/three.md`, '---\nstatus: "published"\npublishDate: "2026-01-01"\ncategory:\ntags:\n  - x\n---\nText.\n');
     save();
     for (const slug of ['one', 'two', 'three']) remove(`${POSTS}/${slug}.md`);
     remove(`${POSTS}/.gitkeep`);
@@ -231,13 +231,13 @@ describe('an article', () => {
     save();
     move('a', 'c');
     edit();
-    write(`${POSTS}/a.md`, `---\ntitle: Another\nstatus: ${status}\ncategory: news\n---\n`);
+    write(`${POSTS}/a.md`, `---\ntitle: Another\nstatus: ${status}\npublishDate: 2026-01-01\ncategory: news\n---\n`);
     edit();
     expect(rulesFor('/blog/c/')['/blog/a/']).toBe('/blog/c/ 302');
     move('a', 'b');
     edit();
     expect(rulesFor('/blog/c/')['/blog/a/']).toBe('/blog/c/ 301');
-    write(`${POSTS}/b.md`, '---\ntitle: Another\nstatus: published\ncategory: news\n---\n');
+    write(`${POSTS}/b.md`, '---\ntitle: Another\nstatus: published\npublishDate: 2026-01-01\ncategory: news\n---\n');
     edit();
     expect(rulesFor('/blog/b/', '/blog/c/')).toEqual({ '/blog/a/': '/blog/c/ 301' });
   });
@@ -268,7 +268,7 @@ describe('an article', () => {
   });
 
   test('that a developer replaced by one that looks alike was deleted, and one with the same title moved', () => {
-    const event = (slug: string, title: string, more = '') => write(`${POSTS}/${slug}.md`, `---\ntitle: ${title}\nstatus: published\ncategory: news\n---\n${'The same words. '.repeat(60)}${more}\n`);
+    const event = (slug: string, title: string, more = '') => write(`${POSTS}/${slug}.md`, `---\ntitle: ${title}\nstatus: published\npublishDate: 2026-01-01\ncategory: news\n---\n${'The same words. '.repeat(60)}${more}\n`);
     event('event-2025', 'Event 2025');
     event('one', '>-\n  A title that\n  goes on');
     save();
@@ -278,6 +278,69 @@ describe('an article', () => {
     event('two', '>-\n  A title that\n  goes on', 'More.');
     save();
     expect(rulesFor('/blog/event-2026/', '/blog/two/')).toEqual({ '/blog/event-2025/': '/blog/category/news/ 301', '/blog/one/': '/blog/two/ 301' });
+  });
+
+  test('keeps its old address from one with a later date, also after that one is deleted before its day', () => {
+    const planned = (date: string) => write(`${POSTS}/a.md`, `---\ntitle: Planned\nstatus: published\npublishDate: ${date}\ncategory: news\n---\n`);
+    const editOn = (day: string) => {
+      process.env.GIT_COMMITTER_DATE = `${day}T12:00:00Z`;
+      try {
+        edit();
+      } finally {
+        delete process.env.GIT_COMMITTER_DATE;
+      }
+    };
+    post('a');
+    editOn('2026-01-01');
+    move('a', 'c');
+    editOn('2026-01-02');
+    planned('2999-01-01');
+    editOn('2026-01-03');
+    expect(rulesFor('/blog/c/')).toEqual({ '/blog/a/': '/blog/c/ 302' });
+    planned('2026-02-01');
+    editOn('2026-01-04');
+    remove(`${POSTS}/a.md`);
+    editOn('2026-01-05');
+    expect(rulesFor('/blog/c/')).toEqual({ '/blog/a/': '/blog/c/ 301' });
+    // This one had its day.
+    planned('2026-01-20');
+    editOn('2026-01-06');
+    remove(`${POSTS}/a.md`);
+    editOn('2026-01-25');
+    expect(rulesFor('/blog/c/')).toEqual({ '/blog/a/': '/blog/category/news/ 301' });
+  });
+
+  test.each(['renamed', 'deleted'])('that waited until the list of approvers was emptied was on the site: %s', (what) => {
+    write('keystatic/approvers.json', '{ "approvers": ["approver@example.com"] }');
+    save();
+    post('a');
+    edit();
+    write('keystatic/approvers.json', '{ "approvers": [] }');
+    save();
+    if (what === 'renamed') move('a', 'b');
+    else remove(`${POSTS}/a.md`);
+    edit();
+    expect(rulesFor('/blog/b/')).toEqual({ '/blog/a/': what === 'renamed' ? '/blog/b/ 301' : '/blog/category/news/ 301' });
+  });
+
+  test('that moved in the commit that gave its slug to another one, or beside one with the same title', () => {
+    post('older', 'published', 'news', 'first');
+    save();
+    move('older', 'a');
+    post('b', 'published', 'news', 'second');
+    save();
+    move('a', 'c');
+    move('b', 'a');
+    save();
+    expect(rulesFor('/blog/a/', '/blog/c/')).toEqual({ '/blog/older/': '/blog/c/ 301', '/blog/b/': '/blog/a/ 301' });
+    const twin = (slug: string, words: string) => write(`${POSTS}/${slug}.md`, `---\ntitle: Twin\nstatus: published\npublishDate: 2026-01-01\ncategory: news\n---\n${words}\n`);
+    twin('t1', 'One.');
+    twin('t2', 'Two.');
+    save();
+    remove(`${POSTS}/t1.md`);
+    move('t2', 't3');
+    save();
+    expect(rulesFor('/blog/a/', '/blog/c/', '/blog/t3/')).toMatchObject({ '/blog/t1/': '/blog/category/news/ 301', '/blog/t2/': '/blog/t3/ 301' });
   });
 
   test('that the URL map calls gone stays gone', () => {
@@ -375,6 +438,14 @@ describe('which rules reach Cloudflare', () => {
     expect(skipped).toEqual(['/c/: Cloudflare takes 5 rules']);
   });
 
+  test('no browser keeps a rule for good, and the headers of the site stay', () => {
+    const headers = addHeaders(text('public/_headers'), '/stories/');
+    expect(headers.startsWith(text('public/_headers').trimEnd())).toBe(true);
+    expect(headers).toEndWith('\n/stories/*\n  Cache-Control: public, max-age=0, must-revalidate\n');
+    expect(addHeaders(headers, '/stories/')).toBe(headers);
+    expect(addHeaders('/x\n  A: b\n', '/')).toBe('/x\n  A: b\n');
+  });
+
   test('both forms of an address, above the pattern rules of the admin', () => {
     const lines = addRules(text('public/_redirects'), [{ forms: ['/blog/a/', '/blog/a'], to: '/blog/', status: 301 }]).split('\n').filter((line: string) => line.startsWith('/'));
     expect(lines.map((line: string) => line.split(/\s+/).join(' '))).toEqual(['/blog/a/ /blog/ 301', '/blog/a /blog/ 301', '/keystatic/:section /keystatic/ 200', '/keystatic/:section/* /keystatic/ 200']);
@@ -397,4 +468,7 @@ test('the build writes the rules, and says what it leaves out', () => {
   expect(r.stderr.toString()).toBe('');
   expect(r.stdout.toString()).toBe('no redirect from /blog/hidden/: public/_redirects has a rule for it\n1 old address(es) of articles redirected\n');
   expect(readFileSync(join(root, 'dist/_redirects'), 'utf8')).toContain('/blog/gone /blog/category/news/ 301\n');
+  expect(readFileSync(join(root, 'dist/_headers'), 'utf8')).toContain('/blog/*\n');
+  rmSync(join(root, '.git'), { recursive: true });
+  expect(Bun.spawnSync(['bun', '-e', run], { cwd: root, stdin: 'ignore' }).stdout.toString()).toContain('git gave no answer here');
 });

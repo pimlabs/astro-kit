@@ -22,6 +22,8 @@ const BOT = 'keystatic-cloud[bot] <127914443+keystatic-cloud[bot]@users.noreply.
 const POSTS = 'src/content/posts';
 const SLUGS = ['a', 'b', 'c', 'd', 'e'];
 const LISTS = ['/blog/', '/blog/category/news/'];
+/** `planned`: published, with a date that has not come. */
+const STATUSES = ['published', 'published', 'published', 'draft', 'archived', 'planned'];
 type Article = { id: string; status: string; title: string };
 
 function play(seed: number) {
@@ -52,13 +54,14 @@ function play(seed: number) {
       readdirSync(join(root, POSTS)).filter((name) => name.endsWith('.md')).map((name): [string, Article] => {
         const words = readFileSync(join(root, POSTS, name), 'utf8');
         const field = (key: string) => new RegExp(`^${key}: (.*)$`, 'm').exec(words)![1]!;
-        return [name.slice(0, -3), { id: field('id'), status: field('status'), title: field('title') }];
+        return [name.slice(0, -3), { id: field('id'), status: field('publishDate') > '2900' ? 'planned' : field('status'), title: field('title') }];
       })
     );
-  const write = (slug: string, { id, status, title }: Article) => writeFileSync(file(slug), `---\ntitle: ${title}\nstatus: ${status}\ncategory: news\n---\nid: ${id}\n${`Words of ${id}. `.repeat(20)}\n`);
+  // Each in its own length: git can miss that two files of one length changed places within a second.
+  const write = (slug: string, { id, status, title }: Article) => writeFileSync(file(slug), `---\ntitle: ${title}\nstatus: ${status === 'planned' ? 'published' : status}\npublishDate: ${status === 'planned' ? 2999 : 2026}-01-01\ncategory: news\n---\nid: ${id}\n${`Words of ${id}. `.repeat(20 + Number(id.slice(1)))}\n`);
 
   let made = 0;
-  let hasPulled = false;
+  let isUnsure = false;
   const hasApproval = seed % 2 === 1;
   const commit = (who: string, what: string) => {
     git('add', '-A');
@@ -75,14 +78,14 @@ function play(seed: number) {
     if (kind === 'new' || !slug) {
       if (free.length === 0) return;
       const to = pick(free);
-      const status = pick(['published', 'published', 'draft', 'archived']);
+      const status = pick(STATUSES);
       made += 1;
       write(to, { id: `n${made}`, status, title: `Title ${made}` });
       return commit(who, `new ${to} n${made} ${status}`);
     }
     const article = now.get(slug)!;
     if (kind === 'status') {
-      const status = pick(['published', 'published', 'draft', 'archived']);
+      const status = pick(STATUSES);
       write(slug, { ...article, status });
       return commit(who, `${slug} ${status}`);
     }
@@ -93,8 +96,13 @@ function play(seed: number) {
     if (free.length === 0) return;
     const to = pick(free);
     renameSync(file(slug), file(to));
+    const other = pick([...now.keys()]);
+    if (who === 'dev' && other !== slug && random() < 0.4) {
+      renameSync(file(other), file(slug));
+      return commit(who, `move ${slug} ${to}, and ${other} ${slug}`);
+    }
     // The admin saves all that the editor changed at once.
-    if (who !== 'dev' && random() < 0.3) write(to, { ...article, title: `${article.title}+`, status: pick(['published', 'draft', 'archived']) });
+    if (who !== 'dev' && random() < 0.3) write(to, { ...article, title: `${article.title}+`, status: pick(STATUSES) });
     commit(who, `move ${slug} ${to}`);
   };
 
@@ -102,9 +110,12 @@ function play(seed: number) {
   const seen = new Map<string, string[]>();
   /** What a visitor meets on the site of this moment. */
   const visit = () => {
-    if (hasApproval) holdUnapproved(root);
+    const saves = articles();
+    const held: { slug: string; hasApproved: boolean }[] = hasApproval ? holdUnapproved(root) : [];
     const now = articles();
     const pages = new Map([...now].flatMap(([slug, { id, status }]): [string, string][] => (status === 'published' ? [[`/blog/${slug}/`, id]] : [])));
+    // Two articles had one address and one of them waits: approval.ts may give it back later, and git does not say so.
+    isUnsure ||= held.some(({ slug, hasApproved }) => !hasApproved && [...seen].some(([page, ids]) => ids.includes(saves.get(slug)!.id) && pages.has(page)));
     for (const [page, id] of pages) seen.set(page, [...(seen.get(page) ?? []).filter((other) => other !== id), id]);
     const { rules, skipped } = chooseRules('', wantedRules(root), (path: string) => LISTS.includes(path) || pages.has(path));
     const to = new Map<string, string>(rules.map((rule: { forms: string[]; to: string }) => [rule.forms[0], rule.to]));
@@ -123,8 +134,9 @@ function play(seed: number) {
       const target = to.get(from);
       // Two, when git brought it back under an older name as well.
       const own = [...pages].filter(([, other]) => other === id).map(([page]) => page);
-      // After `git pull`, git no longer tells which of two articles was on the site under one name.
-      if (hasPulled) {
+      // git does not tell which of two articles was on the site under one name after `git pull`,
+      // and nothing tells two copies apart, which a revert can leave.
+      if (isUnsure || [...saved.values()].filter((article) => article.id === id).length > 1) {
         if (!target && !skipped.some((line: string) => line.startsWith(`${from}:`))) throw new Error(`${story}${from} is a 404, and nothing says so`);
         continue;
       }
@@ -132,7 +144,7 @@ function play(seed: number) {
       if (target && pages.has(target) && pages.get(target) !== id) throw new Error(`${story}${from} was ${id}, and leads to ${pages.get(target)}`);
       if (!target) {
         if (!skipped.some((line: string) => line.startsWith(`${from}:`))) throw new Error(`${story}${from} is a 404, and nothing says so`);
-        const isThere = [...now.values(), ...saved.values()].some((article) => article.id === id && article.status === 'draft');
+        const isThere = [...now.values(), ...saved.values()].some((article) => article.id === id && ['draft', 'planned'].includes(article.status));
         if (!isThere) throw new Error(`${story}${from} is a 404, although ${id} is no draft`);
       }
     }
@@ -161,13 +173,18 @@ function play(seed: number) {
       // As `git pull` does it: the site becomes the branch that is merged.
       const isPull = random() < 0.15;
       if (!isPull) git('switch', '-q', 'main');
-      hasPulled ||= isPull;
+      isUnsure ||= isPull;
       if (isPull) {
         if (tried('merge', '-q', '--no-edit', 'main')) steps.push('merge main, and push that');
         else (tried('merge', '--abort'), git('reset', '-q', '--hard', 'main'), steps.push('conflict, no merge'));
         git('switch', '-qC', 'main');
       } else if (tried('merge', '-q', '--no-ff', '--no-edit', `work-${step}`)) steps.push('merge');
       else (tried('merge', '--abort'), steps.push('conflict, no merge'));
+    } else if (hasApproval && kind < 0.36) {
+      const list = join(root, 'keystatic/approvers.json');
+      const isEmpty = !readFileSync(list, 'utf8').includes('@');
+      writeFileSync(list, isEmpty ? '{ "approvers": ["approver@example.com"] }' : '{ "approvers": [] }');
+      commit('dev', isEmpty ? 'fill the list of approvers' : 'empty the list of approvers');
     } else change();
     visit();
   }
