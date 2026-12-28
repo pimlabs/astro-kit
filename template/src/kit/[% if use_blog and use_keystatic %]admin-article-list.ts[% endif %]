@@ -8,7 +8,7 @@
 // How it knows the articles: article-reader.ts. Without `columns` Keystatic reads no
 // entry for its list, and nothing is added.
 import type { Collection } from '@keystatic/core';
-import { createElement as h, useEffect, useState, useSyncExternalStore } from 'react';
+import { type ComponentType, createElement as h, useEffect, useState, useSyncExternalStore } from 'react';
 import { type DashboardData, dashboardData } from './admin-data';
 import { showPanel } from './admin-panel';
 import { ARTICLE_STATES, type ArticleFilters, type ArticleRow, type ArticleRowState, filterArticles, shiftMonth, stateOf, weeksOf } from './article-rows';
@@ -66,6 +66,17 @@ const TEXTS: ListTexts = {
   open: (month) => `Go to ${month}`,
   undated: (articles) => `No publish date yet (${articles})`,
 };
+
+/**
+ * Another part of the kit that changes many articles at once (admin-bulk-edit.ts). It hands itself
+ * over, so that a site without it has none of its code.
+ */
+interface BulkPart {
+  isChoosable(article: ArticleRow): boolean;
+  Bar: ComponentType<any>;
+  Notice: ComponentType<any>;
+  texts: { choose: string; stopChoosing: string; chooseAll: string; chooseOne(title: string): string; openFirst: string };
+}
 
 const search = () => (at('listSearch')[0] as HTMLInputElement | undefined)?.value ?? '';
 
@@ -230,6 +241,8 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
   const words = useSearch();
   const [view, setView] = useState(fromAddress);
   const [site, setSite] = useState<Partial<DashboardData>>({});
+  /** The slugs that are ticked, or null while nobody is choosing. */
+  const [chosen, setChosen] = useState<readonly string[] | null>(null);
   useEffect(() => {
     // Without it, a category goes by its slug and today is the day of this browser.
     dashboardData().then(setSite, () => undefined);
@@ -253,18 +266,26 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
 
   if (articles.length === 0) return null;
   const day = today(site.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const { month: chosen, ...filters } = view;
-  const month = chosen === 'now' ? day.slice(0, 7) : chosen;
+  const { month: asked, ...filters } = view;
+  const month = asked === 'now' ? day.slice(0, 7) : asked;
   const isFiltered = words.trim() !== '' || Object.values(filters).some(Boolean);
   const found = isFiltered ? filterArticles(articles, filters, words, day) : articles;
   // A search that finds nothing here leaves Keystatic's table: it answers for itself.
-  const isInUse = month !== '' || Object.values(filters).some(Boolean) || (isFiltered && found.length > 0);
+  const { bulk } = articleList;
+  const isChoosing = bulk !== undefined && chosen !== null && month === '';
+  const isInUse = month !== '' || isChoosing || Object.values(filters).some(Boolean) || (isFiltered && found.length > 0);
   const nameOf = (category: string) => site.categories?.[category] ?? category;
   const options = (keys: (string | null)[], name = (key: string) => key) =>
     [...new Set(keys)].flatMap((key): [string, string][] => (key ? [ [key, name(key)] ] : [])).sort(([, a], [, b]) => a.localeCompare(b, texts.locale));
   const set = (key: keyof View) => (value: string) => setView({ ...view, [key]: value });
   const select = (key: keyof ArticleFilters, label: string, choices: [string, string][]) =>
     (choices.length > 0 || filters[key] !== '') && h(Select, { label, all: texts.all, value: filters[key], options: choices, onChange: set(key) });
+
+  const ticked = chosen ?? [];
+  const choosable = bulk ? found.filter(bulk.isChoosable).map(({ slug }) => slug) : [];
+  const isAllTicked = choosable.length > 0 && choosable.every((slug) => ticked.includes(slug));
+  const tick = (slug: string) => setChosen(ticked.includes(slug) ? ticked.filter((other) => other !== slug) : [...ticked, slug]);
+  const tickAll = () => setChosen(isAllTicked ? ticked.filter((slug) => !choosable.includes(slug)) : [...new Set([...ticked, ...choosable])]);
 
   return h(
     'section',
@@ -277,9 +298,9 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
         { className: 'admin-views', role: 'group', 'aria-label': texts.view },
         [
           { label: texts.list, to: '' },
-          { label: texts.calendar, to: chosen || 'now' },
+          { label: texts.calendar, to: asked || 'now' },
         ].map(({ label, to }) =>
-          h('button', { key: label, type: 'button', className: 'admin-button', 'aria-pressed': chosen === to, onClick: () => set('month')(to) }, label)
+          h('button', { key: label, type: 'button', className: 'admin-button', 'aria-pressed': asked === to, onClick: () => set('month')(to) }, label)
         )
       ),
       select('state', texts.status, ARTICLE_STATES.map((state) => [state, texts.states[state]])),
@@ -287,8 +308,26 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
       select('tag', texts.tag, options(articles.flatMap(({ tags }) => tags))),
       Object.values(filters).some(Boolean) &&
         h('button', { type: 'button', className: 'admin-button', onClick: () => setView({ ...view, state: '', category: '', tag: '' }) }, texts.clear),
+      bulk &&
+        month === '' &&
+        h(
+          'button',
+          { type: 'button', className: 'admin-button admin-bulk-open', 'aria-pressed': isChoosing, onClick: () => setChosen(isChoosing ? null : []) },
+          isChoosing ? bulk.texts.stopChoosing : bulk.texts.choose
+        ),
       h('p', { className: 'admin-note', role: 'status' }, isFiltered ? texts.countOf(found.length, articles.length) : texts.count(articles.length))
     ),
+    bulk && h(bulk.Notice, { base, texts: bulk.texts, titleOf: (slug: string) => articles.find((article) => article.slug === slug)?.title || slug }),
+    isChoosing &&
+      h(bulk.Bar, {
+        base,
+        chosen: articles.filter((article) => ticked.includes(article.slug) && bulk.isChoosable(article)),
+        categories: Object.entries(site.categories ?? {}).sort(([, a], [, b]) => a.localeCompare(b, texts.locale)),
+        day,
+        states: texts.states,
+        texts: bulk.texts,
+        onClear: () => setChosen([]),
+      }),
     month !== '' && h(Calendar, { articles: found, base, month, day, texts, onMonth: set('month') }),
     isInUse &&
       month === '' &&
@@ -300,7 +339,7 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
           : h(
               'table',
               null,
-              h('thead', null, h('tr', null, Object.entries(texts.columns).map(([key, name]) => h('th', { key, scope: 'col' }, name)))),
+              h('thead', null, h('tr', null, isChoosing && h('th', { scope: 'col' }, h('input', { type: 'checkbox', 'aria-label': bulk.texts.chooseAll, checked: isAllTicked, disabled: choosable.length === 0, onChange: tickAll })), Object.entries(texts.columns).map(([key, name]) => h('th', { key, scope: 'col' }, name)))),
               h(
                 'tbody',
                 null,
@@ -309,6 +348,19 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
                     'tr',
                     // scripts/check-admin.mjs compares this with the file.
                     { key: article.slug, 'data-article': JSON.stringify(article) },
+                    isChoosing &&
+                      h(
+                        'td',
+                        null,
+                        h('input', {
+                          type: 'checkbox',
+                          'aria-label': bulk.texts.chooseOne(article.title || article.slug),
+                          title: bulk.isChoosable(article) ? undefined : bulk.texts.openFirst,
+                          checked: ticked.includes(article.slug),
+                          disabled: !bulk.isChoosable(article),
+                          onChange: () => tick(article.slug),
+                        })
+                      ),
                     h('td', null, h('a', { href: linkTo(base, article) }, article.title || article.slug)),
                     h('td', null, h(State, { state: stateOf(article, day), texts })),
                     h('td', null, article.category && nameOf(article.category)),
@@ -321,8 +373,8 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
   );
 };
 
-/** Whether the config has asked for it. The dashboard then links to the calendar. */
-export const articleList = { isOn: false };
+/** What the config has asked for. With the list, the dashboard links to the calendar. */
+export const articleList: { isOn: boolean; bulk?: BulkPart } = { isOn: false };
 
 /**
  * Around the collection of the articles, `posts`. What is stored does not change. It

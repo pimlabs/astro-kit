@@ -1,0 +1,187 @@
+// One change to many articles, as one commit. It replaces a line in the frontmatter
+// of each file and nothing else: reading an article with Keystatic and saving it
+// again would write all of it in another way.
+import { type Addition, type AdminFiles, gitSha, NoAnswer, SignedOut, type Snapshot } from './admin-files';
+import { type ArticleRow, dayOf } from './article-rows';
+
+const POSTS = 'src/content/posts/';
+const CATEGORIES = 'src/data/categories/';
+const pathOf = (slug: string) => `${POSTS}${slug}.md`;
+const slugOf = (path: string) => path.slice(POSTS.length, -'.md'.length);
+
+/** What to write. An empty one stays as it is. */
+export interface Change {
+  status?: string;
+  category?: string;
+}
+/** An article as it stood in the list, so that a newer change by somebody else is seen. */
+export type Chosen = Pick<ArticleRow, 'slug' | 'title' | 'status' | 'category'>;
+
+export type Reason = 'gone' | 'unreadable' | 'changed' | 'undated' | 'same';
+export interface Skipped {
+  slug: string;
+  why: Reason;
+}
+/** To take a change back: the exact files from before. */
+export interface Undo {
+  branch: string;
+  files: { path: string; before: string; after: string }[];
+}
+export type Result =
+  | { kind: 'saved'; saved: string[]; skipped: Skipped[]; undo: Undo }
+  | { kind: 'nothing'; skipped: Skipped[] }
+  /** Nothing was saved. */
+  | { kind: 'refused'; why: 'signed-out' | 'busy' | 'no-category' | 'error'; detail: string }
+  /** The answer to the save was lost, and it is not on the branch so far. */
+  | { kind: 'unsure' };
+
+interface Line {
+  value: string;
+  from: number;
+  to: number;
+}
+
+/** Where the `---` after the frontmatter begins. Zero for one that is written in another way, such as with a space behind it. */
+const endOf = (text: string) => {
+  const upTo = /^---\n[\s\S]*?\n(?=---)/.exec(text)?.[0].length ?? 0;
+  return /^---(?:\n|$)/.test(text.slice(upTo)) ? upTo : 0;
+};
+
+/** A slug such as `2026`, `2026-01-02` or `true` is a number, a date or a yes to YAML, unless it is in quotes. */
+const quoted = (value: string) => (/^[a-z]/.test(value) && !/^(?:true|false|null|yes|no|on|off|y|n)$/.test(value) ? value : `'${value}'`);
+
+/**
+ * A top-level line of the frontmatter with a plain value (a slug, a status, a date).
+ * Null: it is not in the file. 'odd': written in a way this does not touch.
+ */
+export function findLine(text: string, key: string): Line | null | 'odd' {
+  const end = endOf(text);
+  // A key in quotes is one that the search below does not see.
+  if (!end || new RegExp(`^["']${key}["'][ \\t]*:`, 'm').test(text.slice(0, end))) return 'odd';
+  const [match, second] = [...text.slice(0, end).matchAll(new RegExp(`^${key}[ \\t]*:(.*)\\n`, 'gm'))];
+  if (!match) return null;
+  const value = /^[ \t]*(?:"([\w-]*)"|'([\w-]*)'|([\w-]*))[ \t]*$/.exec(match[1] ?? '');
+  const to = match.index + match[0].length;
+  // A second line of the same name, or a value that goes on below.
+  if (second || !value || /^[ \t]/.test(text.slice(to, end)) || (!value[0].trim() && /^- /.test(text.slice(to, end)))) return 'odd';
+  return { value: value[1] ?? value[2] ?? value[3] ?? '', from: match.index, to };
+}
+
+/** The same text with that one line replaced, or added as the last one of the frontmatter. */
+export function setLine(text: string, key: string, value: string): string | null {
+  const line = findLine(text, key);
+  if (line === 'odd') return null;
+  const at = endOf(text);
+  const { from, to } = line ?? { from: at, to: at };
+  return `${text.slice(0, from)}${key}: ${quoted(value)}\n${text.slice(to)}`;
+}
+
+/** The new text of an article, or why it is left as it is. */
+export function changeArticle(text: string, { title, status, category }: Chosen, change: Change): { text: string } | { why: Reason } {
+  const [isStatus, isCategory, date] = ['status', 'category', 'publishDate'].map((key) => findLine(text, key));
+  if (isStatus === 'odd' || isCategory === 'odd') return { why: 'unreadable' };
+  // Without a line it is a draft, for the site and for the form.
+  const nowStatus = isStatus?.value || 'draft';
+  if (change.status && nowStatus !== (status ?? 'draft')) return { why: 'changed' };
+  if (change.category && (isCategory?.value ?? '') !== (category ?? '')) return { why: 'changed' };
+  if (change.status === 'published') {
+    if (date === 'odd') return { why: 'unreadable' };
+    if (!title || !date || !dayOf(date.value)) return { why: 'undated' };
+  }
+
+  let next: string | null = text;
+  if (change.status && change.status !== nowStatus) next = setLine(next, 'status', change.status);
+  if (next !== null && change.category && change.category !== (isCategory?.value ?? '')) next = setLine(next, 'category', change.category);
+  return next === null ? { why: 'unreadable' } : next === text ? { why: 'same' } : { text: next };
+}
+
+/** Runs at most eight at a time, and keeps the order. */
+async function each<In, Out>(items: readonly In[], work: (item: In) => Promise<Out>): Promise<Out[]> {
+  const out: Out[] = [];
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      for (let at = next++; at < items.length; at = next++) out[at] = await work(items[at]!);
+    })
+  );
+  return out;
+}
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+interface Edit extends Addition {
+  before: string;
+}
+
+/** Makes the edits on the newest state of the branch, and again when somebody saved in between. */
+async function commit(
+  files: AdminFiles,
+  branch: string,
+  make: (at: Snapshot) => Promise<{ edits: Edit[]; skipped: Skipped[]; message: string }>,
+  wait: number
+): Promise<Result> {
+  try {
+    for (let tries = 0; tries < 4; tries++) {
+      const at = await files.look(branch);
+      const { edits, skipped, message } = await make(at);
+      if (edits.length === 0) return { kind: 'nothing', skipped };
+      const done = await each(edits, async ({ path, before, bytes }) => ({ path, before, after: await gitSha(bytes) }));
+      const saved: Result = { kind: 'saved', saved: done.map(({ path }) => slugOf(path)), skipped, undo: { branch, files: done } };
+      try {
+        if ((await files.save(at, message, edits)) === 'saved') return saved;
+      } catch (error) {
+        if (!(error instanceof NoAnswer)) throw error;
+        // It is all or nothing, so one changed file tells that the commit is there.
+        for (let looks = 0; looks < 3; looks++) {
+          await pause(wait * looks);
+          const now = await files.look(branch).catch(() => null);
+          if (now && done.some(({ path, after }) => now.files.get(path) === after)) return saved;
+        }
+        return { kind: 'unsure' };
+      }
+    }
+    return { kind: 'refused', why: 'busy', detail: '' };
+  } catch (error) {
+    const detail = String((error as Error).message);
+    return { kind: 'refused', why: error instanceof SignedOut ? 'signed-out' : detail === 'no-category' ? 'no-category' : 'error', detail };
+  }
+}
+
+export const changeArticles = (files: AdminFiles, branch: string, chosen: readonly Chosen[], change: Change, wait = 3000): Promise<Result> =>
+  commit(
+    files,
+    branch,
+    async (at) => {
+      if (change.category && !at.files.has(`${CATEGORIES}${change.category}.json`)) throw new Error('no-category');
+      const edits: Edit[] = [];
+      const skipped: Skipped[] = [];
+      await each(chosen, async (article) => {
+        const path = pathOf(article.slug);
+        const before = at.files.get(path);
+        if (!before) return skipped.push({ slug: article.slug, why: 'gone' });
+        const old = await files.read(before, path);
+        const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(old);
+        // Text that does not come back the same would be damaged by the save.
+        const isWhole = new TextEncoder().encode(text).length === old.length && !text.includes('\ufffd');
+        const next = isWhole ? changeArticle(text, article, change) : { why: 'unreadable' as const };
+        return 'why' in next ? skipped.push({ slug: article.slug, why: next.why }) : edits.push({ path, before, bytes: new TextEncoder().encode(next.text) });
+      });
+      const what = Object.entries(change).filter(([, value]) => value).map(([key, value]) => `${key} ${value}`);
+      return { edits, skipped, message: `Update ${edits.length} articles: ${what.join(', ')}` };
+    },
+    wait
+  );
+
+/** Puts the files from before back, but leaves an article that somebody has saved since. */
+export const undoChange = (files: AdminFiles, { branch, files: list }: Undo, wait = 3000): Promise<Result> =>
+  commit(
+    files,
+    branch,
+    async (at) => {
+      const isOurs = ({ path, after }: Undo['files'][number]) => at.files.get(path) === after;
+      const edits = await each(list.filter(isOurs), async ({ path, before, after }) => ({ path, before: after, bytes: await files.read(before, path) }));
+      const skipped = list.filter((file) => !isOurs(file)).map(({ path }): Skipped => ({ slug: slugOf(path), why: at.files.has(path) ? 'changed' : 'gone' }));
+      return { edits, skipped, message: `Undo a change of ${edits.length} articles` };
+    },
+    wait
+  );

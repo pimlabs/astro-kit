@@ -146,6 +146,14 @@ Internal, and may change in any release: `ARTICLE_STATES`, `ArticleRowState`, `A
 |---|---|---|
 | `withLibrary` | `withLibrary` | A photo field with a button that offers the photos on the site. A choice is saved as a copy, like an upload. The second argument replaces the English texts. |
 
+### `src/kit/admin-bulk-edit.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `allowBulkEdit` | `function allowBulkEdit(texts: BulkTexts = TEXTS): void` | Lets an editor tick articles in the list of `withArticleList()` and give them another status or category in one save, with a way back. Called once, in `keystatic.config.ts`. Its argument replaces the English texts. |
+
+Internal, and may change in any release: `BulkTexts`, `BulkBarProps`.
+
 ### `src/kit/KeystaticApp.ts`
 
 | Export | Declaration | Use |
@@ -288,7 +296,7 @@ These are starter files: the site owns them and may change them, but the managed
 | `audit/url-map.md` | `scripts/check-parity.mjs`, `scripts/doctor.mjs` | One row per legacy path. Format: [intake-formats.md](../intake-formats.md#auditurl-mapmd). |
 | `docs/decisions.md` | `scripts/check-parity.mjs`, `scripts/doctor.mjs` | A table whose rows start `\| <number> \| question \| status \| answer \|`. `url-map.md` cites the numbers, and an answered row can waive a lost head tag. Format: [intake-formats.md](../intake-formats.md#docsdecisionsmd). |
 | `keystatic.config.ts` | `scripts/check-spec.mjs`, `scripts/check-admin.mjs`, `scripts/check-keystatic-data.mjs`, `src/kit/KeystaticApp.ts`, `src/kit/keystatic-api.ts`, `src/pages/keystatic/[...params].astro` | Default-exports the Keystatic config. The admin route, the dev API and the data check import it. |
-| `package.json` | `scripts/check-keystatic-version.mjs` | `check-keystatic-version.mjs` reads the two versions of Keystatic. |
+| `package.json` | `scripts/check-admin.mjs`, `scripts/check-keystatic-version.mjs` | `check-keystatic-version.mjs` reads the two versions of Keystatic. |
 | `public/_redirects` | `scripts/check-parity.mjs` | Exact rules, one a line. The parity gate reads them; `deploy.yml` asserts `critical_redirects` and the admin fallback. |
 | `spec/design.md` | `scripts/doctor.mjs` | Token rows with a status. Format: [intake-formats.md](../intake-formats.md#specdesignmd). |
 | `spec/features.md` | `scripts/check-parity.mjs` | Feature rows with `replaces`. Format: [intake-formats.md](../intake-formats.md#specfeaturesmd). |

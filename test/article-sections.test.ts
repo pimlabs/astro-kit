@@ -46,6 +46,9 @@ test('every field of a block comes back on the page as it was typed, whatever it
   const { value } = field.serialize(typed);
   expect(field.parse(value)).toBe(typed);
   expect(field.serialize(3)).toEqual({ value: 3 });
+  // A photo field gets the slug and the other files with it, and gives back more than its value.
+  const photo = onOneLine({ parse: () => null, serialize: (_value: unknown, extra: { suggestedFilenamePrefix: string }) => ({ value: `${extra.suggestedFilenamePrefix}.jpg`, asset: 1 }) });
+  expect(photo.serialize({}, { suggestedFilenamePrefix: 'a' })).toEqual({ value: 'a.jpg', asset: 1 });
   const [part] = splitSections(`<Own title_2="${value}" sub-title="${value}" _a="" />`);
   expect(part).toEqual({ name: 'Own', props: { title_2: typed, 'sub-title': typed, _a: '' } });
   // articleSection() does it for all of them, so a block of a site cannot forget it.

@@ -300,6 +300,9 @@ export const MODULES: Record<string, Record<string, string>> = {
   'src/kit/admin-sections.ts': {
     articleSection: 'A ready-made block for the text of an article, for `components` of a `fields.mdx` body: its fields, its icon, and what the editor sees in the text.',
   },
+  'src/kit/admin-bulk-edit.ts': {
+    allowBulkEdit: 'Lets an editor tick articles in the list of `withArticleList()` and give them another status or category in one save, with a way back. Called once, in `keystatic.config.ts`. Its argument replaces the English texts.',
+  },
   'src/kit/article-order.mjs': {
     articleOrder: 'The slugs of the articles on the site, newest first, for `__ARTICLE_ORDER__`.',
   },
@@ -333,12 +336,15 @@ export const INTERNAL_MODULES: Record<string, string> = {
   'scripts/check-spec.mjs': 'imported by `scripts/doctor.mjs`',
   'scripts/check-parity.mjs': 'imported by `scripts/doctor.mjs`',
   'scripts/spec-history.mjs': 'imported by `scripts/check-spec.mjs`',
+  'src/kit/admin-files.ts': 'imported by `src/kit/admin-bulk-edit.ts`, and by `scripts/check-admin.mjs`',
+  'src/kit/bulk-save.ts': 'imported by `src/kit/admin-bulk-edit.ts`',
   'src/kit/article-reader.ts': 'imported by `src/kit/admin-article-list.ts`',
   'src/pages/keystatic/[...params].astro': '`getStaticPaths`, called by Astro',
 };
 
 /** Exports of a public module that no starter file has ever imported: they serve managed files and the kit's tests. */
 export const INTERNAL_EXPORTS: Record<string, string[]> = {
+  'src/kit/admin-bulk-edit.ts': ['BulkTexts', 'BulkBarProps'],
   'scripts/sitemap-lastmod.mjs': ['contentFileForRoute'],
   'src/kit/admin-data.ts': ['matches', 'extensionFor', 'dashboardData'],
   'src/kit/admin-article-list.ts': ['articleList'],

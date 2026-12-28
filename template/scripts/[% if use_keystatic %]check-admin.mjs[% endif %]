@@ -14,7 +14,8 @@
 // Chromium, which is no dependency of this site.
 import { createReader } from '@keystatic/core/reader';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -74,6 +75,7 @@ function partsOf(schema) {
 }
 
 const hasDashboard = /^\s*showDashboard\(/m.test(readFileSync(join(ROOT, 'keystatic.config.ts'), 'utf8'));
+const hasBulkEdit = /^\s*allowBulkEdit\(/m.test(readFileSync(join(ROOT, 'keystatic.config.ts'), 'utf8'));
 const reader = createReader(ROOT, config);
 const EDITOR = 'form [contenteditable="true"]';
 const form = (name, path, { schema }) => ({
@@ -156,8 +158,61 @@ async function lookAtList(page, name, { shows, place }, problems) {
   const count = await page.locator('.admin-filter-bar [role="status"]').textContent();
   if (!count.match(/\d+/g)?.includes(String(slugs.length))) problems.push(`the list says "${count}", and there are ${slugs.length} entries`);
   if (await page.locator(PLACES.articleTable.selector).first().isVisible()) problems.push("Keystatic's own table stays beside the filtered list");
+  await lookAtBulkEdit(page, shows, problems);
   await page.locator('.admin-views button').last().click();
   if (!(await shows('.admin-calendar td time'))) problems.push('the calendar never came');
+}
+
+/** Many articles at once: tick one, ask for another status, and see the question. It is not answered. */
+async function lookAtBulkEdit(page, shows, problems) {
+  if (!hasBulkEdit) return;
+  if (!(await shows('.admin-bulk-open'))) return void problems.push('the button to choose several articles never came');
+  await page.locator('.admin-bulk-open').click();
+  const boxes = page.locator('.admin-filter-list td input[type="checkbox"]:enabled');
+  if (!(await shows('.admin-filter-list td input[type="checkbox"]'))) return void problems.push('the articles in the list have no box to tick');
+  if ((await boxes.count()) > 0) {
+    await boxes.first().click();
+    await page.locator('.admin-bulk select').first().selectOption('archived');
+    await page.locator('.admin-bulk > .admin-button').first().click();
+    if (!(await shows('.admin-bulk-question[open] li'))) problems.push('the question before a change of many articles never came');
+    else await page.locator('.admin-bulk-actions button').first().click();
+  }
+  await page.locator('.admin-bulk-open').click();
+}
+
+/**
+ * The kit saves many articles through calls that Keystatic does not document (src/kit/admin-files.ts).
+ * No page shows that they still work, so compare them with the installed package.
+ */
+async function lookAtCalls() {
+  const { CLOUD, KEYSTATIC_VERSION, LOGIN, QUERIES } = await import('../src/kit/admin-files.ts');
+  const root = require.resolve('@keystatic/core').replace(/(?<=[\\/]@keystatic[\\/]core)[\\/].*/, '');
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const source = readdirSync(join(root, 'dist'))
+    .filter((file) => file.endsWith('.js') && !/\.(node|worker|react-server)\./.test(file))
+    .map((file) => readFileSync(join(root, 'dist', file), 'utf8'))
+    .join('\n');
+  const problems = version === KEYSTATIC_VERSION ? [] : [`the calls are those of @keystatic/core ${KEYSTATIC_VERSION}, and ${version} is installed`];
+  for (const part of [`'${CLOUD}'`, `getItem('${LOGIN}')`, "'x-keystatic-version'", '/v1/github/graphql', '/v1/github/trees/', '/v1/github/blob/', 'STALE_DATA']) {
+    if (!source.includes(part)) problems.push(`Keystatic no longer has ${part}`);
+  }
+  // The library that Keystatic itself uses, so it is found from there.
+  const { gql, formatDocument, stringifyDocument } = createRequire(join(root, 'package.json'))('@urql/core');
+  const documentOf = (name) => {
+    const [, body] = new RegExp(`const ${name} = gql\`([^\`]*)\``).exec(source) ?? [];
+    if (!body) throw new Error(`Keystatic no longer has the query ${name}`);
+    const parts = body.split(/\$\{(\w+)\}/);
+    return gql(parts.filter((_, at) => at % 2 === 0), ...parts.filter((_, at) => at % 2 === 1).map(documentOf));
+  };
+  for (const [name, own] of Object.entries({ CloudAppShell: 'CloudAppShellQuery', CreateCommit: 'createCommitMutation' })) {
+    try {
+      const hash = createHash('sha256').update(stringifyDocument(formatDocument(documentOf(own)))).digest('hex');
+      if (hash !== QUERIES[name]) problems.push(`the query ${name} has changed; its hash is now ${hash}`);
+    } catch (error) {
+      problems.push(error.message);
+    }
+  }
+  return problems;
 }
 
 /** The kit's own parts on a screen that is open. */
@@ -242,17 +297,26 @@ async function look(screen) {
 // alone and does not count.
 await look(screens[0]);
 let failed = 0;
+const fail = (name, problems) => {
+  failed++;
+  console.error(`FAIL ${name}\n${problems.map((problem) => `  ${problem}`).join('\n')}`);
+};
+let looked = screens.length;
+if (hasBulkEdit && !isOursOff && isWanted('posts')) {
+  looked++;
+  const problems = await lookAtCalls();
+  if (problems.length > 0) fail('the save of many articles (src/kit/admin-files.ts)', problems);
+}
 const queue = [...screens];
 const work = async () => {
   for (let screen = queue.shift(); screen; screen = queue.shift()) {
     const problems = await look(screen);
     if (problems.length === 0) continue;
-    failed++;
-    console.error(`FAIL ${screen.name}\n${problems.map((problem) => `  ${problem}`).join('\n')}`);
+    fail(screen.name, problems);
   }
 };
 await Promise.all([work(), work(), work(), work()]);
 await browser.close();
 
-console.log(`check-admin: ${screens.length - failed} of ${screens.length} screens in order${isOursOff ? ", the kit's own parts aside" : ''}.`);
+console.log(`check-admin: ${looked - failed} of ${looked} screens in order${isOursOff ? ", the kit's own parts aside" : ''}.`);
 process.exit(failed > 0 ? 1 : 0);

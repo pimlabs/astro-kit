@@ -239,6 +239,15 @@ questions:
       the related articles. Edited in the admin when use_keystatic is on.
     default: false
 
+  - name: use_bulk_edit
+    type: bool
+    help: >-
+      An editor can tick articles in the list of the admin and give them another
+      status or category in one save. It relies on calls to Keystatic Cloud that
+      Keystatic does not document, so try it once on a content/ branch.
+    when: "[[ use_blog and use_keystatic ]]"
+    default: false
+
   - name: use_widgets
     type: bool
     help: >-
