@@ -10,7 +10,7 @@ import type { APIRoute, ImageMetadata } from 'astro';
 import { getImage } from 'astro:assets';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { isSamePhoto, type LibraryPhoto, photosInText } from '../../kit/admin-data';
+import { isSamePhoto, type LibraryPhoto, type PhotoPlace, photosInText } from '../../kit/admin-data';
 import { isLive, today } from '../../kit/blog';
 import { getArticles, imageAt } from '../../lib/articles';
 import { TIME_ZONE } from '../../lib/ui';
@@ -48,9 +48,10 @@ const isSameShape = (a: ImageMetadata, b: ImageMetadata) => Math.abs((a.width * 
 export const GET: APIRoute = async () => {
   const day = today(TIME_ZONE);
   const live = (await getArticles()).filter(({ entry }) => isLive(entry.data, day));
-  const uses = live.flatMap(({ slug, title, coverAlt, entry }) =>
-    [{ path: entry.data.cover, alt: coverAlt }, ...photosInText(entry.body ?? '', entry.rendered?.metadata?.imagePaths)].map((use) => ({ ...use, slug, title }))
+  const uses = live.flatMap(({ slug, title, path: page, coverAlt, entry }) =>
+    [{ path: entry.data.cover, alt: coverAlt }, ...photosInText(entry.body ?? '', entry.rendered?.metadata?.imagePaths)].map((use) => ({ ...use, slug, title, page }))
   );
+  const placesOf = Map.groupBy(uses, (use) => use.path);
   const files = await Promise.all(
     [...new Map([...uses].reverse().map((use) => [use.path, use])).values()].reverse().map(async ({ path, alt, slug, title }) => {
       const image = await imageAt(path, slug);
@@ -58,7 +59,8 @@ export const GET: APIRoute = async () => {
       if (!image || image.format === 'gif') return [];
       try {
         const small = image.format === 'svg' ? new Uint8Array() : await smallCopy(path);
-        return small ? [{ image, alt, title, small }] : [];
+        const places = (placesOf.get(path) ?? []).map((use): PhotoPlace => ({ title: use.title, path: use.page }));
+        return small ? [{ image, alt, title, small, places }] : [];
       } catch (error) {
         console.warn(`[admin-data] ${path} cannot be read, so the admin does not offer it: ${error instanceof Error ? error.message : String(error)}`);
         return [];
@@ -70,12 +72,22 @@ export const GET: APIRoute = async () => {
   const photos: (typeof files)[number] = [];
   for (const file of files.flat()) {
     const same = photos.find(({ image, small }) => image.src === file.image.src || (isSameShape(image, file.image) && isSamePhoto(small, file.small)));
-    if (!same) photos.push(file);
-    else if (file.image.width > same.image.width) same.image = file.image;
+    if (!same) {
+      photos.push(file);
+      continue;
+    }
+    same.places.push(...file.places);
+    if (file.image.width > same.image.width) same.image = file.image;
   }
   return Response.json(
     await Promise.all(
-      photos.map(async ({ image, alt, title }): Promise<LibraryPhoto> => ({ src: await copyOf(image, COPY, 90), thumb: await copyOf(image, THUMB, 75), alt, title }))
+      photos.map(async ({ image, alt, title, places }): Promise<LibraryPhoto> => ({
+        src: await copyOf(image, COPY, 90),
+        thumb: await copyOf(image, THUMB, 75),
+        alt,
+        title,
+        usedIn: [...new Map(places.map((place) => [place.path, place])).values()],
+      }))
     )
   );
 };

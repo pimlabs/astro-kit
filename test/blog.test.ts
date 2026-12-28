@@ -19,6 +19,8 @@ for (const name of ['blog.ts', 'article-order.mjs', 'unused-originals.mjs']) put
 const blog = await import(join(dir, 'blog.ts'));
 put('admin-data.ts', files.get('src/kit/admin-data.ts')!.data);
 const admin = await import(join(dir, 'admin-data.ts'));
+put('article-rows.ts', files.get('src/kit/article-rows.ts')!.data);
+const list = await import(join(dir, 'article-rows.ts'));
 
 test('an article is live once it is published and its day has begun in the zone of the site', () => {
   const evening = new Date('2026-03-01T18:00:00Z');
@@ -105,6 +107,55 @@ test('the photo library finds the photos of a text, and a photo by every word ty
   // An address is no answer to a search: every photo has `webp` in it.
   for (const query of ['dog summer', 'cover', 'webp']) expect(admin.matches(photo, query), query).toBe(false);
   expect(['image/webp', 'image/jpeg', 'image/svg+xml', 'text/html; charset=utf-8', null].map(admin.extensionFor)).toEqual(['webp', 'jpg', 'svg', null, null]);
+});
+
+test('a photo is found by the title of any article that shows it', () => {
+  const photo = { src: '', thumb: '', alt: 'Snow', title: 'Newest', usedIn: [{ title: 'Newest', path: '/blog/b/' }, { title: 'Older one', path: '/blog/a/' }] };
+  expect(admin.matches(photo, 'older snow')).toBe(true);
+  expect(admin.matches(photo, 'blog')).toBe(false);
+});
+
+const row = (slug: string, fields: object = {}) => ({ slug, title: slug, status: 'published', publishDate: '2026-03-01', category: null, tags: [], ...fields });
+
+test('the state of an article in the list is the one the site goes by', () => {
+  const state = (fields: object) => list.stateOf(row('a', fields), '2026-03-02');
+  expect(state({})).toBe('live');
+  expect(state({ publishDate: '2026-03-03' })).toBe('scheduled');
+  expect(state({ publishDate: null })).toBe('incomplete');
+  expect(state({ title: '' })).toBe('incomplete');
+  expect(state({ status: 'archived', title: '' })).toBe('archived');
+  for (const status of ['draft', '', null]) expect(state({ status })).toBe('draft');
+});
+
+test('the filters and the search narrow the list together', () => {
+  const rows = [
+    row('old', { publishDate: '2026-01-01', category: 'news', tags: ['x'] }),
+    row('new', { title: 'Snow in March', category: 'news' }),
+    row('plan', { status: 'draft', publishDate: null, tags: ['x', 'y'] }),
+    row('half', { title: '' }),
+  ];
+  const slugs = (filters: object, search = '') => list.filterArticles(rows, { state: '', category: '', tag: '', ...filters }, search, '2026-03-02').map((found: { slug: string }) => found.slug);
+  // What has no date first, then the newest.
+  expect(slugs({})).toEqual(['plan', 'half', 'new', 'old']);
+  expect(slugs({ state: 'live' })).toEqual(['new', 'old']);
+  // The dashboard counts an incomplete article as a draft, and its number leads here.
+  expect(slugs({ state: 'draft' })).toEqual(['plan', 'half']);
+  expect(slugs({ state: 'incomplete' })).toEqual(['half']);
+  expect(slugs({ category: 'news', tag: 'x' })).toEqual(['old']);
+  expect(slugs({}, ' march  SNOW ')).toEqual(['new']);
+  expect(slugs({ tag: 'x' }, 'snow')).toEqual([]);
+});
+
+test('a month of the calendar has whole weeks from Monday to Sunday', () => {
+  const ends = (month: string) => {
+    const weeks: string[][] = list.weeksOf(month);
+    expect(weeks.every((week) => week.length === 7)).toBe(true);
+    return [weeks.length, weeks[0]![0], weeks.at(-1)![6]];
+  };
+  expect(ends('2026-12')).toEqual([5, '2026-11-30', '2027-01-03']);
+  expect(ends('2027-02')).toEqual([4, '2027-02-01', '2027-02-28']);
+  expect(ends('2026-08')).toEqual([6, '2026-07-27', '2026-09-06']);
+  expect([list.shiftMonth('2026-12', 1), list.shiftMonth('2026-01', -1)]).toEqual(['2027-01', '2025-12']);
 });
 
 test('a photo saved again is the same photo, and one in another colour is not', () => {

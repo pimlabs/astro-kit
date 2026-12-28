@@ -194,8 +194,11 @@ form [role='group'] [role='group'] > [id$='-label'] {
 .admin-dashboard-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
+}
+
+.admin-dashboard-head h2 {
+  margin-inline-end: auto;
 }
 
 .admin-button {
@@ -360,4 +363,273 @@ form [role='group'] [role='group'] > [id$='-label'] {
   margin-top: 6px;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.admin-library li details {
+  margin-top: 4px;
+  color: var(--kui-color-foreground-neutral-secondary);
+  font-size: var(--kui-typography-text-small-size);
+}
+
+.admin-library li summary {
+  cursor: pointer;
+}
+
+.admin-library li details ul {
+  display: grid;
+  gap: 4px;
+  max-height: 180px;
+  padding: 6px 0 0;
+}
+
+.admin-library li details a {
+  color: inherit;
+}
+
+/* The filters and the calendar above the articles (admin-article-list.ts). While one is in use, it stands in for the table. */
+main:has(#page-title):has(.admin-filter[data-active]) [role='grid'] {
+  display: none;
+}
+
+.admin-filter-host {
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-text-regular-size);
+  color: var(--kui-color-foreground-neutral);
+  padding: 20px 24px 0;
+}
+
+.admin-filter-host:has([data-active]) {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.admin-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 16px;
+}
+
+.admin-filter-bar label {
+  display: grid;
+  gap: 4px;
+}
+
+.admin-filter-bar label span {
+  color: var(--kui-color-foreground-neutral-secondary);
+  font-size: var(--kui-typography-text-small-size);
+}
+
+.admin-filter-bar select {
+  max-width: 260px;
+  height: 34px;
+  border: 1px solid var(--kui-color-border-neutral);
+  border-radius: 6px;
+  padding: 0 10px;
+  background: var(--kui-color-background-canvas);
+  color: inherit;
+  font: inherit;
+}
+
+.admin-filter-bar p {
+  margin: 0 0 8px auto;
+}
+
+.admin-filter-list {
+  margin: 16px 0 24px;
+  overflow-x: auto;
+}
+
+.admin-filter-list table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.admin-filter-list :is(th, td) {
+  border-bottom: 1px solid var(--kui-color-border-neutral);
+  padding: 10px 16px 10px 0;
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.admin-filter-list th {
+  color: var(--kui-color-foreground-neutral-secondary);
+  font-size: var(--kui-typography-text-small-size);
+  font-weight: 500;
+}
+
+.admin-filter-list td:not(:first-child) {
+  white-space: nowrap;
+}
+
+.admin-filter-list a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-filter-list a:hover {
+  text-decoration: underline;
+}
+
+.admin-state[data-state='live'] {
+  color: var(--kui-color-foreground-positive);
+}
+
+.admin-state[data-state='scheduled'] {
+  color: var(--kui-color-foreground-accent);
+}
+
+.admin-state:is([data-state='draft'], [data-state='incomplete'], [data-state='archived']) {
+  color: var(--kui-color-foreground-neutral-secondary);
+}
+
+.admin-views {
+  display: flex;
+}
+
+.admin-views .admin-button {
+  height: 34px;
+  border-radius: 6px 0 0 6px;
+}
+
+.admin-views .admin-button + .admin-button {
+  margin-left: -1px;
+  border-radius: 0 6px 6px 0;
+}
+
+.admin-views [aria-pressed='true'] {
+  background: var(--kui-color-background-surface-tertiary);
+  font-weight: 600;
+}
+
+.admin-calendar {
+  margin: 20px 0 24px;
+}
+
+.admin-calendar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.admin-calendar :is(h2, h3) {
+  margin: 0;
+  font-size: var(--kui-typography-text-medium-size);
+  font-weight: 600;
+}
+
+.admin-calendar h2 {
+  min-width: 10em;
+}
+
+.admin-calendar-head p {
+  margin: 0 0 0 auto;
+}
+
+.admin-calendar table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.admin-calendar th {
+  padding: 6px 8px;
+  color: var(--kui-color-foreground-neutral-secondary);
+  font-size: var(--kui-typography-text-small-size);
+  font-weight: 500;
+  text-align: left;
+}
+
+.admin-calendar td {
+  height: 104px;
+  border: 1px solid var(--kui-color-border-neutral);
+  padding: 6px;
+  vertical-align: top;
+}
+
+.admin-calendar td[data-outside] {
+  background: var(--kui-color-background-surface);
+}
+
+.admin-calendar time {
+  display: inline-block;
+  min-width: 22px;
+  border-radius: 6px;
+  padding: 1px 4px;
+  color: var(--kui-color-foreground-neutral-secondary);
+  font-size: var(--kui-typography-text-small-size);
+  text-align: center;
+}
+
+.admin-calendar [data-outside] time {
+  opacity: 0.6;
+}
+
+.admin-calendar time[aria-current] {
+  background: var(--kui-color-foreground-neutral);
+  color: var(--kui-color-background-canvas);
+  font-weight: 600;
+}
+
+.admin-calendar ul {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-calendar li a {
+  display: block;
+  border-radius: 6px;
+  padding: 4px 6px;
+  background: var(--kui-color-background-surface-secondary);
+  color: inherit;
+  font-size: var(--kui-typography-text-small-size);
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.admin-calendar li a:hover .admin-calendar-title {
+  text-decoration: underline;
+}
+
+.admin-calendar li .admin-state {
+  display: block;
+}
+
+.admin-calendar td .admin-calendar-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.admin-calendar-undated {
+  margin-top: 24px;
+}
+
+.admin-calendar-undated ul {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+/* On a phone a month is the list of its days with an article. */
+@media (max-width: 740px) {
+  .admin-calendar thead,
+  .admin-calendar td[data-empty] {
+    display: none;
+  }
+
+  .admin-calendar :is(table, tbody, tr, td) {
+    display: block;
+    height: auto;
+  }
+
+  .admin-calendar td {
+    margin-bottom: 8px;
+    border-radius: 6px;
+  }
 }

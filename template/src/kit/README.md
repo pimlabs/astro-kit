@@ -14,6 +14,8 @@ edit against the kit's change, and a clash leaves conflict markers.
 | `photo-field.ts`, `photo.ts` | `photo()`, the Keystatic image field that shrinks a photo in the browser before the save | Keystatic is on |
 | `admin-fields.ts`, `admin.css` | Form helpers for the admin: section headings, links to them, a character counter, a link to the page | Keystatic is on |
 | `admin-dashboard.ts`, `photo-library.ts`, `admin-data.ts` | The numbers on the front page of the admin, the button that offers photos of the site, and what both read | The blog and Keystatic are on |
+| `admin-article-list.ts`, `article-rows.ts` | The filters, the search and the calendar above the list of articles, and the rules they go by | The blog and Keystatic are on |
+| `admin-panel.ts` | Puts the front page numbers and the filters on Keystatic's screen, and takes them away | The blog and Keystatic are on |
 | `keystatic-screen.ts`, `admin-safe.ts` | The places on Keystatic's screen that the kit relies on, and what keeps a failing part of ours from taking the admin down | Keystatic is on |
 | `admin-menu.ts` | `menuIconStyle()`, the icons of the admin menu that `keystatic/menu-icons.ts` picks | Keystatic is on |
 | `KeystaticApp.ts`, `keystatic-api.ts` | Admin page glue and the dev-only local storage API | Keystatic is on |

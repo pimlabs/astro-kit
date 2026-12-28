@@ -201,6 +201,11 @@ is off the site, and no uploaded file, which can carry the place a photo was tak
 not stand below `/keystatic/`, where the fallback in `public/_redirects` answers with the
 admin instead of the file.
 
+`withArticleList()` around the schema of the articles puts filters and a calendar above
+their list. It hears what Keystatic reads in the browser of a signed-in editor, so it knows
+drafts and today's changes without a public file. It needs `columns` on the collection, and
+reads the fields `status`, `publishDate`, `category` and `tags` by those names.
+
 An editor's mistake must not fail a deploy, so `src/lib/articles.ts` leaves out what
 it cannot show and warns in the build. Keep it that way when a field is added.
 

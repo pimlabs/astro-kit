@@ -8,7 +8,7 @@
 // It does not cover photos placed inside a text: that editor has its own button.
 import { Fragment, type ReactElement, createElement as h, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { type LibraryPhoto, extensionFor, matches } from './admin-data';
+import { type LibraryPhoto, type PhotoPlace, extensionFor, matches } from './admin-data';
 import { OwnPart, ownInput } from './admin-safe';
 import { showing } from './keystatic-screen';
 import { type Photo, type PhotoLimits, shrinkPhoto } from './photo';
@@ -20,6 +20,8 @@ interface LibraryTexts {
   search: string;
   loading: string;
   count(photos: number): string;
+  /** Leave it out to not say where a photo is used. */
+  usedIn?(articles: number): string;
   listFailed: string;
   photoFailed: string;
 }
@@ -31,6 +33,7 @@ const TEXTS: LibraryTexts = {
   search: 'Search by what is in the photo, or by article',
   loading: 'Loading photos...',
   count: (photos) => `${photos} ${photos === 1 ? 'photo' : 'photos'}. A photo you just saved appears once the site is updated.`,
+  usedIn: (articles) => `Used in ${articles} ${articles === 1 ? 'article' : 'articles'}`,
   listFailed: 'The photos could not be loaded. Close this and try again.',
   photoFailed: 'This photo could not be fetched. Try again, or upload the file.',
 };
@@ -47,6 +50,19 @@ async function load({ src }: LibraryPhoto, limits?: PhotoLimits): Promise<Photo>
   if (!response.ok || !extension) throw new Error(`No image at ${src}`);
   return shrinkPhoto({ data: new Uint8Array(await response.arrayBuffer()), extension, filename: `photo.${extension}` }, limits);
 }
+
+/** The pages open beside the admin, so nothing typed in the form is lost. */
+const Places = ({ places, summary }: { places: readonly PhotoPlace[]; summary: string }) =>
+  h(
+    'details',
+    null,
+    h('summary', null, summary),
+    h(
+      'ul',
+      null,
+      places.map(({ title, path }) => h('li', { key: path }, h('a', { href: path, target: '_blank', rel: 'noreferrer' }, title)))
+    )
+  );
 
 const Library = ({ texts, limits, onPick, onClose }: { texts: LibraryTexts; limits?: PhotoLimits; onPick(photo: Photo): void; onClose(): void }) => {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -107,7 +123,8 @@ const Library = ({ texts, limits, onPick, onClose }: { texts: LibraryTexts; limi
             { type: 'button', onClick: () => pick(photo), title: photo.alt },
             h('img', { src: photo.thumb, alt: photo.alt, loading: 'lazy' }),
             h('span', null, photo.title)
-          )
+          ),
+          texts.usedIn && photo.usedIn && h(Places, { places: photo.usedIn, summary: texts.usedIn(photo.usedIn.length) })
         )
       )
     )

@@ -14,9 +14,22 @@ export interface DashboardData {
   published: number;
   scheduled: number;
   drafts: number;
+  /** The names of the categories, by slug. Each has a page of its own. */
+  categories?: Record<string, string>;
   /** The newest articles on the site. */
   latest: { slug: string; title: string; publishDate: string }[];
 }
+
+let dashboard: Promise<DashboardData> | undefined;
+
+/** Fetched once for all panels. A failure is not kept, so the next screen tries again. */
+export const dashboardData = (): Promise<DashboardData> =>
+  (dashboard ??= fetch('/admin-data/dashboard.json')
+    .then((response) => response.json() as Promise<DashboardData>)
+    .catch((error: unknown) => {
+      dashboard = undefined;
+      throw error;
+    }));
 
 /** One photo in /admin-data/photos.json, read by photo-library.ts. */
 export interface LibraryPhoto {
@@ -24,8 +37,16 @@ export interface LibraryPhoto {
   src: string;
   thumb: string;
   alt: string;
-  /** The article it stands in. */
+  /** The newest article it stands in. */
   title: string;
+  /** Every article on the site that shows it, also as a copy of its own. */
+  usedIn?: PhotoPlace[];
+}
+
+export interface PhotoPlace {
+  title: string;
+  /** The address of the page. */
+  path: string;
 }
 
 interface ArticleState {
@@ -73,9 +94,9 @@ export function photosInText(markdown: string, shown: readonly string[] = []): {
   });
 }
 
-/** Every word typed is in the alt text or the title. */
-export function matches({ alt, title }: LibraryPhoto, query: string): boolean {
-  const text = `${alt} ${title}`.toLowerCase();
+/** Every word typed is in the alt text or in the title of an article that shows it. */
+export function matches({ alt, title, usedIn = [] }: LibraryPhoto, query: string): boolean {
+  const text = [alt, title, ...usedIn.map((place) => place.title)].join(' ').toLowerCase();
   return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 }
 

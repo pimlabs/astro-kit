@@ -140,6 +140,8 @@ jobs:
           cp -r src/kit "$RUNNER_TEMP/kit-files"
           sed -i 's/^function goTo(label: string) {/&\n  return;/' src/kit/admin-fields.ts
           must_fail siteSettings 'goes nowhere'
+          sed -i 's/^  const tell = TELLS\[key\];/  const tell = undefined;/' src/kit/admin-article-list.ts
+          must_fail posts 'the list does not know the status of'
           sed -i "s/HEADING_NODE = 'heading'/HEADING_NODE = 'other'/" src/kit/keystatic-screen.ts
           must_fail posts 'the outline has 0 headings and the text 1'
           cp -r "$RUNNER_TEMP/kit-files/." src/kit/

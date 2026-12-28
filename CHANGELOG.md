@@ -15,6 +15,12 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 - A part of the kit that fails in the admin no longer takes the whole form with it. The outline, a heading or a character count goes away, a photo field falls back to Keystatic's own, and the dashboard says that its numbers could not be loaded.
   - `OwnPart` and `ownInput()` in the new `src/kit/admin-safe.ts` do this, also for parts of your own.
   - What the kit relies on in Keystatic's screen stands in one file, the new `src/kit/keystatic-screen.ts`.
+- The list of articles in the admin has filters, a search in the titles, and a calendar (`withArticleList()` in the new `src/kit/admin-article-list.ts`, managed).
+  - Keystatic's own list searches slugs only. Filter by status, category and tag; the filter stays in the address, so the way back from an article leads to the same list.
+  - The calendar shows the articles by publish date, with the ones that have no date below the month.
+  - The numbers on the front page of the admin lead to the list with that status, and a button there opens the calendar.
+  - The photo library says in which articles a photo is used, with a link to each, and finds a photo by any of their titles.
+  - New sites with `use_blog` have all of it. **Existing sites with this blog, by hand and optional:** put `withArticleList({ ... })` around the `schema` of `posts` in `keystatic/groups/blog.ts`, and copy `src/pages/admin-data/` from a scratch `astro-kit new --set use_blog=true` for the names of the categories and the use of a photo. Without these steps the admin works as before.
 
 ## v0.15.0 (2026-12-28)
 

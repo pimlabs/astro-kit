@@ -7,7 +7,7 @@ import type { APIRoute } from 'astro';
 import { getCollection } from 'astro:content';
 import { type DashboardData, countArticles } from '../../kit/admin-data';
 import { isLive, today } from '../../kit/blog';
-import { getArticles } from '../../lib/articles';
+import { getArticles, getCategories } from '../../lib/articles';
 import { TIME_ZONE } from '../../lib/ui';
 
 export const GET: APIRoute = async () => {
@@ -19,6 +19,7 @@ export const GET: APIRoute = async () => {
     updated: new Date().toISOString(),
     timeZone: TIME_ZONE,
     ...countArticles(files, live.length, day),
+    categories: Object.fromEntries((await getCategories()).map(({ key, name }) => [key, name])),
     latest: live.slice(0, 6).map(({ slug, title, publishDate }) => ({ slug, title, publishDate })),
   };
   return Response.json(data);

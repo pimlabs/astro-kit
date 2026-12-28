@@ -87,7 +87,8 @@ const screens = [];
 if (isWanted('home')) screens.push({ name: 'home', path: '', theirs: ['main'], isHome: true });
 for (const [name, collection] of collections.filter(([name]) => isWanted(name))) {
   const [slug] = await reader.collections[name].list();
-  screens.push({ name: `${name}, list`, path: `/collection/${name}`, theirs: [slug ? '[role="grid"] [role="rowheader"]' : 'main'] });
+  const listed = slug && Object.values(collection.schema).some((field) => field.showsInList) ? name : undefined;
+  screens.push({ name: `${name}, list`, path: `/collection/${name}`, theirs: [slug ? '[role="grid"] [role="rowheader"]' : 'main'], listed });
   screens.push(form(`${name}, new entry`, `/collection/${name}/create`, collection));
   if (slug) screens.push(form(`${name}, ${slug}`, `/collection/${name}/item/${encodeURIComponent(slug)}`, collection));
 }
@@ -128,9 +129,35 @@ for (let tries = 0; !(await fetch(`${ADMIN}/`).then(({ ok }) => ok, () => false)
 
 const browser = await chromium.launch().catch((error) => cannotRun(`Chromium did not start: ${error.message}`));
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+// Keystatic writes an entry in a folder as item/a%2Fb. The dev server has no page there, and the
+// real site answers with the admin (public/_redirects), so do that here too.
+await context.route(/\/keystatic\/.*%2F/i, async (route) => route.fulfill({ response: await route.fetch({ url: `${ADMIN}/` }) }));
+
+/** The filters and the calendar above a list, which hear what Keystatic reads and must know every entry. */
+async function lookAtList(page, name, { shows, place }, problems) {
+  if (!(await place('articleTable')) || !(await place('listSearch'))) return;
+  if (!(await shows('.admin-filter-bar'))) return void problems.push('the filters of the list never came');
+  const entries = await reader.collections[name].all();
+  // The entry with the most to compare.
+  const filled = ({ entry }) => ['status', 'publishDate', 'category', 'tags'].filter((key) => entry[key]?.length > 0).length;
+  const { slug, entry } = entries.toSorted((a, b) => filled(b) - filled(a))[0];
+  await page.locator(PLACES.listSearch.selector).first().fill(slug);
+  const row = page.locator('tr[data-article]').filter({ has: page.locator(`a[href$="/item/${encodeURIComponent(slug)}"]`) });
+  if (!(await row.waitFor({ timeout: 10_000 }).then(() => true, () => false))) return void problems.push(`the search in the list does not find "${slug}"`);
+  const known = JSON.parse(await row.getAttribute('data-article'));
+  for (const key of ['status', 'publishDate', 'category', 'tags']) {
+    if (!(key in entry) || !entry[key]?.length) continue;
+    if (JSON.stringify(known[key]) !== JSON.stringify(entry[key])) problems.push(`the list does not know the ${key} of "${slug}"`);
+  }
+  const count = await page.locator('.admin-filter-bar [role="status"]').textContent();
+  if (!count.match(/\d+/g)?.includes(String(entries.length))) problems.push(`the list says "${count}", and there are ${entries.length} entries`);
+  if (await page.locator(PLACES.articleTable.selector).first().isVisible()) problems.push("Keystatic's own table stays beside the filtered list");
+  await page.locator('.admin-views button').last().click();
+  if (!(await shows('.admin-calendar td time'))) problems.push('the calendar never came');
+}
 
 /** The kit's own parts on a screen that is open. */
-async function lookAtOurs(page, { isHome, parts }, problems) {
+async function lookAtOurs(page, { isHome, parts, listed }, problems) {
   const shows = (selector) => page.locator(selector).first().waitFor({ state: 'attached', timeout: 10_000 }).then(() => true, () => false);
   const place = async (key) => {
     if (await shows(PLACES[key].selector)) return true;
@@ -147,6 +174,7 @@ async function lookAtOurs(page, { isHome, parts }, problems) {
     }, themeNames);
     if (lost.length > 0) problems.push(`the theme has no ${lost.join(', ')} for src/kit/admin.css`);
   }
+  if (listed) await lookAtList(page, listed, { shows, place }, problems);
   if (!parts) return;
 
   for (const selector of parts.shows) if (!(await shows(selector))) problems.push(`the part ${selector} never came`);
