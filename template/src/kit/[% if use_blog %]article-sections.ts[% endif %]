@@ -18,7 +18,26 @@ export interface ArticleSection {
 export const toOneLine = (text: string) => text.replaceAll('\\', '\\\\').replace(/\r?\n/g, '\\n');
 export const fromOneLine = (text: string) => text.replace(/\\(n|\\)/g, (_match, mark: string) => (mark === 'n' ? '\n' : mark));
 
-const ATTRIBUTE = /([A-Za-z]+)=(?:"([^"]*)"|'([^']*)')/g;
+interface Stored {
+  parse: (value: never, extra: never) => unknown;
+  serialize: (value: never) => { value: unknown };
+}
+
+/** The same field, with its text stored on one line. The page decodes every attribute, so every field of a block needs it. */
+export function onOneLine<Field extends object>(field: Field): Field {
+  const { parse, serialize } = field as unknown as Stored;
+  if (!parse || !serialize) return field;
+  return {
+    ...field,
+    parse: (value: unknown, extra: never) => parse((typeof value === 'string' ? fromOneLine(value) : value) as never, extra),
+    serialize: (value: never) => {
+      const saved = serialize(value);
+      return typeof saved.value === 'string' ? { ...saved, value: toOneLine(saved.value) } : saved;
+    },
+  };
+}
+
+const ATTRIBUTE = /([A-Za-z_][\w-]*)=(?:"([^"]*)"|'([^']*)')/g;
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 const withoutReferences = (value: string) =>

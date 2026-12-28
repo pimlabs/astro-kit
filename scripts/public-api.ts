@@ -299,7 +299,6 @@ export const MODULES: Record<string, Record<string, string>> = {
   },
   'src/kit/admin-sections.ts': {
     articleSection: 'A ready-made block for the text of an article, for `components` of a `fields.mdx` body: its fields, its icon, and what the editor sees in the text.',
-    paragraphs: 'Around a `fields.text` with several lines inside such a block, because an empty line would end the block in Markdown.',
   },
   'src/kit/admin-bulk-edit.ts': {
     allowBulkEdit: 'Lets an editor tick articles in the list of `withArticleList()` and give them another status or category in one save, with a way back. Called once, in `keystatic.config.ts`. Its argument replaces the English texts.',
@@ -353,7 +352,7 @@ export const INTERNAL_EXPORTS: Record<string, string[]> = {
   'src/kit/keystatic-screen.ts': ['PLACES', 'HEADING_NODE', 'HOME', 'POSTS', 'FAILED'],
   'src/kit/branch-preview.ts': ['previewAlias', 'BranchPreview', 'readPreview'],
   'src/kit/blog.ts': ['SECTION_TAG'],
-  'src/kit/article-sections.ts': ['toOneLine', 'fromOneLine'],
+  'src/kit/article-sections.ts': ['toOneLine', 'fromOneLine', 'onOneLine'],
   'src/kit/photo.ts': ['Photo', 'PhotoLimits', 'PHOTO_LIMITS', 'megabytes', 'withExtension', 'fitWithin', 'shrinkPhoto'],
   'src/kit/analytics.ts': ['ProviderKey', 'AnalyticsConfig', 'resolveAnalyticsConfig', 'consentVersion', 'CONSENT_STORAGE_KEY', 'CONSENT_MAX_AGE_MS'],
 };

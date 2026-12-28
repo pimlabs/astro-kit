@@ -12,7 +12,7 @@ const files = render({ use_blog: true });
 const dir = mkdtempSync(join(tmpdir(), 'astro-kit-sections-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 for (const name of ['blog.ts', 'article-sections.ts']) writeFileSync(join(dir, name), files.get(`src/kit/${name}`)!.data);
-const { splitSections, toOneLine, fromOneLine } = await import(join(dir, 'article-sections.ts'));
+const { onOneLine, splitSections, toOneLine, fromOneLine } = await import(join(dir, 'article-sections.ts'));
 const { plainText } = await import(join(dir, 'blog.ts'));
 
 test('the page finds every block that Markdown left alone', () => {
@@ -37,6 +37,19 @@ test('a text of several lines is saved on one and comes back', () => {
     expect(fromOneLine(toOneLine(text))).toBe(text);
   }
   expect(toOneLine('a\r\nb')).toBe('a\\nb');
+});
+
+test('every field of a block comes back on the page as it was typed, whatever its name', () => {
+  const typed = 'Open C:\\new\n\\n';
+  // What fields.text does, and a field that saves no text.
+  const field = onOneLine({ label: 'x', parse: (value: unknown) => value ?? '', serialize: (value: unknown) => ({ value }) });
+  const { value } = field.serialize(typed);
+  expect(field.parse(value)).toBe(typed);
+  expect(field.serialize(3)).toEqual({ value: 3 });
+  const [part] = splitSections(`<Own title_2="${value}" sub-title="${value}" _a="" />`);
+  expect(part).toEqual({ name: 'Own', props: { title_2: typed, 'sub-title': typed, _a: '' } });
+  // articleSection() does it for all of them, so a block of a site cannot forget it.
+  expect(files.get('src/kit/admin-sections.ts')!.data.toString()).toContain('[key, onOneLine(field)]');
 });
 
 test('the summary and the reading time leave the blocks out', () => {

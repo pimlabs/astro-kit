@@ -287,7 +287,7 @@ Every trap below builds green and deploys green; the damage shows up later or ne
 ### keystatic-block-in-markdown
 - Symptom: a ready-made block of the editor shows its marks as text, or the text after its first empty line stands outside it.
 - Why it is silent: the editor shows the block as it should be, and saves it as a tag in a `.md` file. Markdown ends such a tag at an empty line, and reads the indented children of a `wrapper` as Markdown or as code. The build and every check pass.
-- Fix: only blocks without children, whose attributes are texts, and `paragraphs()` around a text of several lines: `articleSection()` in `src/kit/admin-sections.ts`. The page finds the tags with `splitSections()`.
+- Fix: only blocks without children, whose attributes are texts on one line. `articleSection()` in `src/kit/admin-sections.ts` makes such a block and stores a text of several lines on one. The page finds the tags with `splitSections()`.
 - Check: `grep -rnE "\b(wrapper|repeating)\(" keystatic 2>/dev/null`  (review: blocks with children in a body that is saved as `.md`)
 
 ### keystatic-url-without-scheme
