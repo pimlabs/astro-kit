@@ -505,6 +505,7 @@ export const SITE_ENV: Record<string, Env> = {
   ANALYTICS_OFF: { kind: 'local', prefix: true, text: 'Any value builds with no analytics. `deploy.yml` sets it on every branch but `main`.' },
   ANALYTICS_DEV: { kind: 'local', prefix: true, text: 'Any value turns analytics on under `astro dev`, where it is otherwise silent.' },
   KEYSTATIC_DEFAULT_BRANCH: { kind: 'local', text: 'Branch the admin prerenders its URLs for. Default `main`. `deploy.yml` does not pass it to the build.' },
+  CHROME_PATH: { kind: 'local', text: 'Chrome or Chromium for `scripts/check-admin.mjs`. Ignored when the file does not exist; the download of Playwright is used then.' },
   CLOUDFLARE_API_TOKEN: { kind: 'secret', text: 'Token that deploys the Worker: `Workers Scripts: Edit` on the account and `Workers Routes: Edit` on the domain, created with step 2 of the deploy runbook. Read by the `deploy` job only.' },
   CLOUDFLARE_ACCOUNT_ID: { kind: 'secret', text: 'The Cloudflare account to deploy to.' },
 };

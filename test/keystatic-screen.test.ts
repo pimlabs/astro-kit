@@ -63,6 +63,12 @@ test("only keystatic-screen.ts looks for a part of Keystatic's screen", () => {
   }
 });
 
+test('the admin page loads the styles of the kit first, so that those of the site win', () => {
+  const imports = [...text('src/pages/keystatic/[...params].astro').matchAll(/^import .*'(.+)';$/gm)].map((m) => m[1]);
+  expect(imports[0]).toBe('../../kit/admin.css');
+  expect(imports).toContain('../../../keystatic.config');
+});
+
 test('admin.css finds a group of fields the same way', async () => {
   const entry = join(dir, 'keystatic-screen.ts');
   writeFileSync(entry, text('src/kit/keystatic-screen.ts'));

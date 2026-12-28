@@ -20,9 +20,12 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 - New question `use_approval`, off by default: an article that an editor publishes reaches the site only after an approver saves it too.
   - It works once `keystatic/approvers.json` lists the e-mail addresses with which the approvers sign in to Keystatic Cloud. Empty, as it starts, holds back nothing.
   - An approver works in the admin alone: the dashboard counts what waits, the list filters it, and a button in the article makes it possible to save it as it is.
-  - A new step in `deploy.yml` puts a held article back to its last approved version, or to Draft, in the checkout of that run only. The rest of the site is deployed as usual. A commit of a developer and a merged pull request are never held.
+  - A new step in `deploy.yml` puts a held article back to its last approved version, or to Draft when there is none, in the checkout of that run only. The rest of the site is deployed as usual. A commit of a developer and a merged pull request are never held.
   - **Not yet proven with real saves of the real Keystatic Cloud.** Before you rely on it, let one editor and one approver save, and check that each commit names that person in `Co-authored-by`. `docs/STARTER.md` says what it does not cover.
   - **Existing sites with this blog, optional:** `docs/STARTER.md`, section 9, says what to add.
+- The admin loads the kit's stylesheet first, so a rule of the site's own wins over an equally strong one of the kit. `src/kit/admin.css` styles classes that begin with `admin-`, which a site may use too, and it used to load last.
+  - **Existing sites:** `update` moves the import in `src/pages/keystatic/[...params].astro` (managed). With a stylesheet of your own for the admin, look at the admin once afterwards: rules of yours that the kit's used to override now apply. A site that edited this page near its imports may get a conflict; keep the import of `admin.css` once, above all others.
+- `scripts/check-admin.mjs` (managed) uses the Chrome that `CHROME_PATH` names when that file exists, as `capture` does. Before, it stopped where only that Chrome is installed.
 
 ## v0.16.0 (2026-12-28)
 

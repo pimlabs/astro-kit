@@ -90,14 +90,50 @@ describe('an editor saves', () => {
     expect(read(`${POSTS}/moved.md`)).toBeNull();
   });
 
-  test('an archived article: it may be taken down, and stays down when published again', () => {
+  test('an archived article: it may be taken down, and published again it is the approved version', () => {
     post('live', 'archived', 'v1');
     save(EDITOR);
     expect(holdUnapproved(root)).toEqual([]);
+    expect(read(`${POSTS}/live.md`)).toBe(article('archived', 'v1'));
     post('live', 'published', 'v2');
     save(EDITOR);
-    expect(holdUnapproved(root)).toEqual([{ slug: 'live', hasApproved: false }]);
-    expect(read(`${POSTS}/live.md`)).toBe(article('archived', 'v1'));
+    expect(holdUnapproved(root)).toEqual([{ slug: 'live', hasApproved: true }]);
+    expect(read(`${POSTS}/live.md`)).toBe(article('published', 'v1'));
+  });
+
+  // Keystatic writes a file its own way at the first save, so one that a developer wrote never comes back byte for byte.
+  test.each(['draft', 'archived'])('an imported article, %s and published again in the form: the site keeps the page', (status) => {
+    const rewritten = (status: string) => article(status, 'v1').replace('\n---\n', '\ntags: []\n---\n');
+    write(`${POSTS}/live.md`, rewritten(status));
+    save(EDITOR);
+    write(`${POSTS}/live.md`, rewritten('published'));
+    save(EDITOR);
+    expect(holdUnapproved(root)).toEqual([{ slug: 'live', hasApproved: true }]);
+    expect(read(`${POSTS}/live.md`)).toBe(article('published', 'v1'));
+  });
+
+  test('a new article, taken down and published again: nobody ever approved it, so it is a draft', () => {
+    post('new', 'published', 'v1');
+    save(EDITOR);
+    post('new', 'archived', 'v1');
+    save(EDITOR);
+    post('new', 'published', 'v2');
+    save(EDITOR);
+    expect(holdUnapproved(root)).toEqual([{ slug: 'new', hasApproved: false }]);
+    expect(read(`${POSTS}/new.md`)).toBe(article('draft', 'v2'));
+  });
+
+  test('another slug while it was down: the approved address comes back', () => {
+    post('live', 'archived', 'v1');
+    save(EDITOR);
+    git('mv', `${POSTS}/live.md`, `${POSTS}/moved.md`);
+    git('mv', `${PHOTOS}/live`, `${PHOTOS}/moved`);
+    save(EDITOR);
+    post('moved', 'published', 'v2');
+    save(EDITOR);
+    expect(holdUnapproved(root)).toEqual([{ slug: 'moved', hasApproved: true }]);
+    expect([read(`${POSTS}/live.md`), read(`${POSTS}/moved.md`)]).toEqual([article('published', 'v1'), null]);
+    expect(read(`${PHOTOS}/live/cover.webp`)).toBe('photo 1');
   });
 
   test('another slug and another text in one save: the approved address and text stay', () => {
@@ -139,10 +175,11 @@ describe('an editor saves', () => {
     post('live', 'published', 'v1');
     save(EDITOR);
     expect(holdUnapproved(root)).toEqual([]);
-    // Not with another photo.
+    // With another photo, the approved one.
     write(`${PHOTOS}/live/cover.webp`, 'photo 2');
     save(EDITOR);
-    expect(holdUnapproved(root)).toEqual([{ slug: 'live', hasApproved: false }]);
+    expect(holdUnapproved(root)).toEqual([{ slug: 'live', hasApproved: true }]);
+    expect(read(`${PHOTOS}/live/cover.webp`)).toBe('photo 1');
   });
 
   test('what an approver took down stays down', () => {
@@ -151,6 +188,7 @@ describe('an editor saves', () => {
     post('live', 'published', 'v1');
     save(EDITOR);
     expect(holdUnapproved(root)).toEqual([{ slug: 'live', hasApproved: false }]);
+    expect(read(`${POSTS}/live.md`)).toBe(article('archived', 'v1'));
   });
 
   test('without a name in the commit, or together with an approver: held', () => {

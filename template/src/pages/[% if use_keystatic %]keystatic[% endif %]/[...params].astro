@@ -23,11 +23,12 @@
 // public/_redirects, which loads the app at /keystatic/ instead of the 404 page.
 // -----------------------------------------------------------------------------
 
+// First, so that a stylesheet of the site's own, which keystatic.config.ts imports, wins over the kit's.
+import '../../kit/admin.css';
 import fs from 'node:fs';
 import path from 'node:path';
 import keystaticConfig from '../../../keystatic.config';
 import Keystatic from '../../kit/KeystaticApp';
-import '../../kit/admin.css';
 
 // Structural on purpose: the exact generic signature of Keystatic's own
 // `Collection` type has changed between minor versions, and this route reads

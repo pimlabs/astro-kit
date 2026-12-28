@@ -268,6 +268,7 @@ A variable is a GitHub Actions variable in CI and a line in `.env` locally. A se
 | `ANALYTICS_OFF` | build environment | yes | Any value builds with no analytics. `deploy.yml` sets it on every branch but `main`. |
 | `ANALYTICS_DEV` | build environment | yes | Any value turns analytics on under `astro dev`, where it is otherwise silent. |
 | `KEYSTATIC_DEFAULT_BRANCH` | build environment | no | Branch the admin prerenders its URLs for. Default `main`. `deploy.yml` does not pass it to the build. |
+| `CHROME_PATH` | build environment | no | Chrome or Chromium for `scripts/check-admin.mjs`. Ignored when the file does not exist; the download of Playwright is used then. |
 | `CLOUDFLARE_API_TOKEN` | secret | no | Token that deploys the Worker: `Workers Scripts: Edit` on the account and `Workers Routes: Edit` on the domain, created with step 2 of the deploy runbook. Read by the `deploy` job only. |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | no | The Cloudflare account to deploy to. |
 

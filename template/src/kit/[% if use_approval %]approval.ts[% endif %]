@@ -18,6 +18,8 @@
  *   - an empty list approves everything saved until then, also once it is filled again.
  *   - an article exactly as it was approved, with its photos, needs no second approval.
  *   - Draft and Archived take effect whoever saves them: they only take something down.
+ *     Published again by an editor, the article goes back to its last approved version too.
+ *     What an approver took down stays down.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -161,8 +163,6 @@ export function holdUnapproved(root = process.cwd()): HeldArticle[] {
     let path = own;
     let isHeld = false;
     let approved: Version | null = null;
-    /** Where an editor took it down. */
-    let down: Version | null = null;
     for (const commit of commits) {
       if (!commit.files.has(path) && ![...commit.files].some((file) => file.startsWith(`${photosOf(path)}/`))) continue;
       const isGood = isApproved(commit);
@@ -175,12 +175,11 @@ export function holdUnapproved(root = process.cwd()): HeldArticle[] {
         approved = { sha: commit.sha, path, article };
         break;
       }
-      if (statusOf(article) !== 'published') down ??= { sha: commit.sha, path, article };
       path = commit.renamed.get(path) ?? path;
     }
     // Taken down by an editor and put back, with nothing changed.
     if (approved?.path === own && approved.article === now && photosAt(approved.sha, own) === photosAt('HEAD', own)) continue;
-    if (isHeld) held.push({ slug: name.slice(0, -3), path: own, now, restore: down ?? approved, isPlaced: false });
+    if (isHeld) held.push({ slug: name.slice(0, -3), path: own, now, restore: approved, isPlaced: false });
   }
 
   // Only now, so that every article above was judged as it is in git. And all of them leave
