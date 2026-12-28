@@ -18,7 +18,12 @@ updates:
   - package-ecosystem: npm
     directory: /.github/keystatic
     schedule:
-      interval: daily
+      # Not `daily`, which leaves out the weekend.
+      interval: cron
+      cronjob: "0 1 * * *"
+    # A new version is otherwise held back for three days, also without this block.
+    cooldown:
+      exclude: ["*"]
     groups:
       keystatic:
         patterns: ["*"]
