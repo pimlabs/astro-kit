@@ -191,6 +191,9 @@ async function look(screen) {
     if (!isOursOff && message.text().startsWith(FAILED)) problems.push(message.text().split('\n')[0]);
   });
   try {
+    // An entry in a folder (a/b), which `astro dev` answers with 404 although a click in the
+    // list opens it. Every address of the admin is the same page, so give it that of the front.
+    if (screen.path.includes('%2F')) await page.route(ADMIN + screen.path, (route) => route.continue({ url: `${ADMIN}/` }));
     await page.goto(ADMIN + screen.path);
     for (const selector of screen.theirs) {
       await page.locator(`${selector}:visible`).first().waitFor({ timeout: WAIT }).catch(() => problems.push(`Keystatic never showed ${selector}`));
