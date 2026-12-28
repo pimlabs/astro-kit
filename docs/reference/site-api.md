@@ -48,6 +48,15 @@ Internal, and may change in any release: `contentFileForRoute`.
 
 Internal, and may change in any release: `ProviderKey`, `AnalyticsConfig`, `resolveAnalyticsConfig`, `consentVersion`, `CONSENT_STORAGE_KEY`, `CONSENT_MAX_AGE_MS`.
 
+### `src/kit/article-sections.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `ArticleSection` | `interface ArticleSection { name: string; props: Record<string, string>; }` | Type of one ready-made block in the text of an article: the name of its tag and its attributes. |
+| `splitSections` | `function splitSections(html: string): (string \| ArticleSection)[]` | The rendered HTML of an article, cut at its blocks. The page puts a component in the place of each. |
+
+Internal, and may change in any release: `toOneLine`, `fromOneLine`.
+
 ### `src/kit/blog.ts`
 
 | Export | Declaration | Use |
@@ -61,6 +70,8 @@ Internal, and may change in any release: `ProviderKey`, `AnalyticsConfig`, `reso
 | `relatedTo` | `function relatedTo<T extends { slug: string; category: string \| null; tags: readonly string[] }>(article: T, all: readonly T[], limit: number): T[]` | The articles that share most tags with one, then its category, then the newest. |
 | `plainText` | `function plainText(markdown: string): string` | The words of a Markdown text, without headings, tables, pictures and marks, and with `&#x20;` and the like as characters. |
 | `readingMinutes` | `function readingMinutes(text: string): number` | Reading time at 200 words a minute, at least 1. |
+
+Internal, and may change in any release: `SECTION_TAG`.
 
 ### `src/kit/unused-originals.mjs`
 
@@ -107,6 +118,13 @@ Internal, and may change in any release: `matches`, `extensionFor`, `dashboardDa
 | Export | Declaration | Use |
 |---|---|---|
 | `showPanel` | `function showPanel({ name, className, address, above, draw, fallback }: Panel): void` | Puts a panel of your own above an element of one screen of the admin, and takes it away on the next. A panel that fails leaves the screen as it was. |
+
+### `src/kit/admin-sections.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `paragraphs` | `const paragraphs = (field: Text): Text => ({ ...field, parse: (value, extra) => field.parse(typeof value === 'string' ? fromOneLine(value) : value, extra), serialize: (value) => { const saved = field.serialize(value)` | Around a `fields.text` with several lines inside such a block, because an empty line would end the block in Markdown. |
+| `articleSection` | `function articleSection<Schema extends Record<string, ComponentSchema>>({ icon, preview, ...config }: SectionConfig<Schema>)` | A ready-made block for the text of an article, for `components` of a `fields.mdx` body: its fields, its icon, and what the editor sees in the text. |
 
 ### `src/kit/article-order.mjs`
 

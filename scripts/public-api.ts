@@ -293,6 +293,14 @@ export const MODULES: Record<string, Record<string, string>> = {
     isSamePhoto: 'Whether two photos are one picture, from a small colour copy of each.',
     photosInText: 'The photos of a Markdown text, as paths below `src/assets/images/` with their alt text.',
   },
+  'src/kit/article-sections.ts': {
+    ArticleSection: 'Type of one ready-made block in the text of an article: the name of its tag and its attributes.',
+    splitSections: 'The rendered HTML of an article, cut at its blocks. The page puts a component in the place of each.',
+  },
+  'src/kit/admin-sections.ts': {
+    articleSection: 'A ready-made block for the text of an article, for `components` of a `fields.mdx` body: its fields, its icon, and what the editor sees in the text.',
+    paragraphs: 'Around a `fields.text` with several lines inside such a block, because an empty line would end the block in Markdown.',
+  },
   'src/kit/article-order.mjs': {
     articleOrder: 'The slugs of the articles on the site, newest first, for `__ARTICLE_ORDER__`.',
   },
@@ -338,6 +346,8 @@ export const INTERNAL_EXPORTS: Record<string, string[]> = {
   'src/kit/article-rows.ts': ['ARTICLE_STATES', 'ArticleRowState', 'ArticleFilters', 'dayOf', 'filterArticles', 'weeksOf', 'shiftMonth'],
   'src/kit/keystatic-screen.ts': ['PLACES', 'HEADING_NODE', 'HOME', 'POSTS', 'FAILED'],
   'src/kit/branch-preview.ts': ['previewAlias', 'BranchPreview', 'readPreview'],
+  'src/kit/blog.ts': ['SECTION_TAG'],
+  'src/kit/article-sections.ts': ['toOneLine', 'fromOneLine'],
   'src/kit/photo.ts': ['Photo', 'PhotoLimits', 'PHOTO_LIMITS', 'megabytes', 'withExtension', 'fitWithin', 'shrinkPhoto'],
   'src/kit/analytics.ts': ['ProviderKey', 'AnalyticsConfig', 'resolveAnalyticsConfig', 'consentVersion', 'CONSENT_STORAGE_KEY', 'CONSENT_MAX_AGE_MS'],
 };

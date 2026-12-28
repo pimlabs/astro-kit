@@ -1,0 +1,77 @@
+import { fields, singleton } from '@keystatic/core';
+import { UI } from '../../src/lib/ui';
+
+// The blocks in the footer[% if use_blog %] and beside an article[% endif %]. A key of a block is the kind that
+// src/lib/widgets.ts looks for: it fills the block, and leaves out a kind it does not know.
+// Taking a kind out here makes the admin refuse the file while a block of that kind is in it.
+
+const heading = (standard?: string) =>
+  fields.text({ label: 'Heading', description: standard ? `Empty: "${standard}".` : 'May stay empty.' });
+
+/** The kind of the block in the list, with its own heading behind it. */
+const named = (label: string) => (props: { fields: { heading: { value: string } } }) =>
+  props.fields.heading.value ? `${label}: ${props.fields.heading.value}` : label;
+
+const text = {
+  label: 'Text',
+  itemLabel: named('Text'),
+  schema: fields.object({ heading: heading(), text: fields.text({ label: 'Text', multiline: true }) }),
+};
+const pages = { label: 'Pages of the site', itemLabel: named('Pages of the site'), schema: fields.object({ heading: heading() }) };
+[%- if use_blog %]
+const topics = { label: 'Categories', itemLabel: named('Categories'), schema: fields.object({ heading: heading(UI.blog.categories) }) };
+
+const limit = fields.integer({ label: 'Number of articles', defaultValue: 5, validation: { isRequired: true, min: 1, max: 12 } });
+const latest = { label: 'Latest articles', itemLabel: named('Latest articles'), schema: fields.object({ heading: heading(UI.blog.latest), limit }) };
+[%- endif %]
+
+const ORDER = 'Drag to change the order. A block with nothing to show is left out.';
+
+export const widgetSingletons = {
+  // Read by `src/lib/widgets.ts` as a plain JSON import, so `format` must stay json.
+  widgets: singleton({
+    label: 'Widgets',
+    path: 'src/data/widgets',
+    format: { data: 'json' },
+    schema: {
+      footer: fields.blocks(
+        {
+          contact: {
+            label: 'Contact details',
+            itemLabel: named('Contact details'),
+            schema: fields.object({ heading: heading(UI.footer.contact) }),
+          },
+          pages,
+[%- if use_blog %]
+          topics,
+          latest,
+[%- endif %]
+          text,
+        },
+        {
+          label: 'Footer',
+          description: `At the bottom of every page. ${ORDER} The site name, the social icons and the legal line always show. The contact details come from Site settings.`,
+        }
+      ),
+[%- if use_blog %]
+      sidebar: fields.blocks(
+        {
+          related: { label: 'Related articles', itemLabel: named('Related articles'), schema: fields.object({ heading: heading(UI.blog.related), limit }) },
+          latest,
+          topics,
+          contact: {
+            label: 'Contact box',
+            itemLabel: named('Contact box'),
+            schema: fields.object({ heading: heading(UI.contact.heading), text: fields.text({ label: 'Text', multiline: true }) }),
+          },
+          text,
+        },
+        {
+          label: 'Beside an article',
+          description: `Below the text on a phone. ${ORDER} With no blocks, the text stands alone. Related articles here replace the cards under the article.`,
+        }
+      ),
+[%- endif %]
+    },
+  }),
+};

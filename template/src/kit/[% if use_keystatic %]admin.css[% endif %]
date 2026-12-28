@@ -633,3 +633,18 @@ main:has(#page-title):has(.admin-filter[data-active]) [role='grid'] {
     border-radius: 6px;
   }
 }
+
+/* A ready-made block inside the text of an article (admin-sections.ts). */
+.admin-block p {
+  margin: 4px 0 0;
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-text-regular-size);
+  line-height: 1.5;
+  white-space: pre-line;
+  color: var(--kui-color-foreground-neutral-secondary);
+}
+
+.admin-block p.admin-block-title {
+  font-weight: 600;
+  color: var(--kui-color-foreground-neutral-emphasis);
+}

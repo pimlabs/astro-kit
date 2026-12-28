@@ -34,6 +34,7 @@ const html = (await Astro.slots.render('default'))
 <div class:list={['prose max-w-text', ruled && 'ruled']} set:html={html} />
 
 <style>
+  /* The ready-made blocks of an article (.article-section) bring their own styles. */
   .prose :global(h2) {
     margin-top: 3rem;
     margin-bottom: 1rem;
@@ -63,24 +64,24 @@ const html = (await Astro.slots.render('default'))
     line-height: var(--text-title--line-height);
   }
 
-  .prose :global(p),
-  .prose :global(li) {
+  .prose :global(p:not(:where(.article-section *))),
+  .prose :global(li:not(:where(.article-section *))) {
     font-size: var(--text-body);
     line-height: var(--text-body--line-height);
     color: var(--color-muted);
   }
 
-  .prose :global(p) {
+  .prose :global(p:not(:where(.article-section *))) {
     margin-bottom: var(--spacing-paragraph);
   }
 
-  .prose :global(ul),
+  .prose :global(ul:not(:where(.article-section *))),
   .prose :global(ol) {
     margin-bottom: var(--spacing-paragraph);
     padding-left: 1.5rem;
   }
 
-  .prose :global(ul) {
+  .prose :global(ul:not(:where(.article-section *))) {
     list-style-type: disc;
   }
 
@@ -88,7 +89,7 @@ const html = (await Astro.slots.render('default'))
     list-style-type: decimal;
   }
 
-  .prose :global(li) {
+  .prose :global(li:not(:where(.article-section *))) {
     margin-bottom: 0.5rem;
   }
 
@@ -103,14 +104,14 @@ const html = (await Astro.slots.render('default'))
     font-weight: 600;
   }
 
-  .prose :global(a) {
+  .prose :global(a:not(:where(.article-section *))) {
     color: var(--color-accent);
     text-decoration: underline;
     text-underline-offset: 2px;
     word-break: break-word;
   }
 
-  .prose :global(a:hover) {
+  .prose :global(a:hover:not(:where(.article-section *))) {
     color: var(--color-accent-hover);
   }
 
@@ -127,7 +128,7 @@ const html = (await Astro.slots.render('default'))
     color: var(--color-muted);
   }
 
-  .prose :global(img) {
+  .prose :global(img:not(:where(.article-section *))) {
     margin-block: 2rem;
     height: auto;
     max-width: 100%;

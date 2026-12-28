@@ -1,0 +1,43 @@
+import { fields } from '@keystatic/core';
+import { articleSection, paragraphs } from '../src/kit/admin-sections';
+
+// The ready-made blocks an editor can put in the text of an article. A key here is the name of
+// the tag in the Markdown, and src/components/ArticleSection.astro prints it: add a block in both.
+// Taking one out here makes the admin refuse every article that still holds it.
+
+const line = (label: string, description?: string) => fields.text({ label, description });
+const text = (description?: string) => paragraphs(fields.text({ label: 'Text', description, multiline: true }));
+
+export const articleSections = {
+  Note: articleSection({
+    label: 'Note',
+    description: 'A box for something important',
+    icon: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></g>',
+    schema: { title: line('Title', 'May stay empty.'), text: text() },
+    preview: (value) => ({ title: value.title, text: value.text || 'No text yet' }),
+  }),
+  ReadAlso: articleSection({
+    label: 'Read also',
+    description: 'A card that leads to another article',
+    icon: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M15 18h-5m8-4h-8m-6 8h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="10" y="6" rx="1"/></g>',
+    schema: {
+      post: fields.relationship({
+        label: 'Article',
+        description: 'The card shows once that article is on the site.',
+        collection: 'posts',
+        validation: { isRequired: true },
+      }),
+    },
+    preview: (value) => ({ title: value.post || 'No article chosen yet' }),
+  }),
+  Contact: articleSection({
+    label: 'Contact',
+    description: 'An invitation with the button to the Contact page[% if use_whatsapp %] and the WhatsApp button[% endif %]',
+    icon: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m22 7l-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect width="20" height="16" x="2" y="4" rx="2"/></g>',
+    schema: {
+      heading: line('Heading', 'Empty: the heading of the Contact page.'),
+      text: text('May stay empty.'),
+    },
+    preview: (value) => ({ title: value.heading || 'The heading of the Contact page', text: value.text }),
+  }),
+};

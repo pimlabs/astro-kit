@@ -5,6 +5,9 @@ import { blogCollections } from './keystatic/groups/blog';
 import { contactSingletons } from './keystatic/groups/contact';
 import { legalSingletons } from './keystatic/groups/legal';
 import { settingsSingletons } from './keystatic/groups/settings';
+[%- if use_widgets %]
+import { widgetSingletons } from './keystatic/groups/widgets';
+[%- endif %]
 [%- if use_blog %]
 import { showDashboard } from './src/kit/admin-dashboard';
 [%- endif %]
@@ -60,7 +63,7 @@ export default config({
       Content: ['posts', 'categories', 'tags'],
 [%- endif %]
       Pages: ['contactPage', 'privacy', 'terms'],
-      'Site-wide': ['siteSettings', 'header'[% if use_whatsapp %], 'whatsapp'[% endif %][% if use_analytics %], 'analytics'[% endif %]],
+      'Site-wide': ['siteSettings', 'header'[% if use_widgets %], 'widgets'[% endif %][% if use_whatsapp %], 'whatsapp'[% endif %][% if use_analytics %], 'analytics'[% endif %]],
     },
   },
 
@@ -70,6 +73,9 @@ export default config({
     ...contactSingletons,
     ...legalSingletons,
     ...settingsSingletons,
+[%- if use_widgets %]
+    ...widgetSingletons,
+[%- endif %]
   },
 });
 [%- if use_blog %]

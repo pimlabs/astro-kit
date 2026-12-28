@@ -1,0 +1,43 @@
+---
+/** The contact details of the footer, from SITE_SETTINGS. The caller checks that there are any. */
+import { SITE_SETTINGS } from '../lib/site-settings';
+
+interface Props {
+  heading: string;
+}
+
+const { heading } = Astro.props;
+const { contact, address } = SITE_SETTINGS;
+---
+
+<div>
+  <h2 class="text-small text-muted">{heading}</h2>
+  {address.lines.length > 0 && (
+    <address class="mt-4 text-body not-italic">
+      {address.lines.map((line) => (
+        <span class="block">{line}</span>
+      ))}
+    </address>
+  )}
+  <ul class="mt-4 flex flex-col gap-2 text-body">
+    {contact.email && (
+      <li>
+        <a
+          href={`mailto:${contact.email}`}
+          data-track="email_click"
+          data-track-placement="footer"
+          class="focus-ring text-accent"
+        >
+          {contact.email}
+        </a>
+      </li>
+    )}
+    {contact.phone && (
+      <li>
+        <a href={`tel:${contact.phone.replace(/[^+\d]/g, '')}`} class="focus-ring text-accent">
+          {contact.phone}
+        </a>
+      </li>
+    )}
+  </ul>
+</div>

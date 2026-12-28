@@ -52,6 +52,10 @@ export const UI = {
     updated: 'Diperbarui',
     minutes: (count: number) => `${count} menit baca`,
     related: 'Artikel lainnya',
+    readAlso: 'Baca juga',
+[%- if use_widgets %]
+    latest: 'Artikel terbaru',
+[%- endif %]
     pages: 'Halaman daftar artikel',
     page: (number: number) => `Halaman ${number}`,
     newer: 'Lebih baru',
@@ -132,6 +136,10 @@ export const UI = {
     updated: 'Updated',
     minutes: (count: number) => `${count} min read`,
     related: 'More articles',
+    readAlso: 'Read also',
+[%- if use_widgets %]
+    latest: 'Latest articles',
+[%- endif %]
     pages: 'Pages of the article list',
     page: (number: number) => `Page ${number}`,
     newer: 'Newer',

@@ -2,15 +2,21 @@
 /** One article: /blog/<slug>/. */
 import { Image } from 'astro:assets';
 import { render } from 'astro:content';
+import ArticleBody from '../../components/ArticleBody.astro';
 import ArticleCard from '../../components/ArticleCard.astro';
+[%- if use_widgets %]
+import ArticleSidebar from '../../components/ArticleSidebar.astro';
+[%- endif %]
 import Breadcrumbs from '../../components/Breadcrumbs.astro';
-import Prose from '../../components/Prose.astro';
 import Section from '../../components/Section.astro';
 import { relatedTo } from '../../kit/blog';
 import Layout from '../../layouts/Layout.astro';
 import { BLOG_PATH, blogSeo, getArticles, type Article } from '../../lib/articles';
 import { shareImage } from '../../lib/share-image';
 import { UI, formatDate } from '../../lib/ui';
+[%- if use_widgets %]
+import { sidebarBlocks } from '../../lib/widgets';
+[%- endif %]
 
 export async function getStaticPaths() {
   return (await getArticles()).map((article) => ({ params: { slug: article.slug }, props: { article } }));
@@ -18,7 +24,13 @@ export async function getStaticPaths() {
 
 const { article } = Astro.props as { article: Article };
 const { Content } = await render(article.entry);
+[%- if use_widgets %]
+const blocks = await sidebarBlocks(article);
+// Not twice: an editor may have put the related articles beside the text.
+const related = blocks.some(({ kind }) => kind === 'related') ? [] : relatedTo(article, await getArticles(), 3);
+[%- else %]
 const related = relatedTo(article, await getArticles(), 3);
+[%- endif %]
 const updated = article.updatedDate && article.updatedDate > article.publishDate ? article.updatedDate : null;
 const crumbs = [
   { label: UI.nav.home, href: '/' },
@@ -65,7 +77,16 @@ const crumbs = [
     </Section>
 
     <Section id="article-body" space="tight">
-      <Prose><Content /></Prose>
+[%- if use_widgets %]
+      <div class:list={[blocks.length > 0 && 'grid gap-12 lg:grid-cols-3']}>
+        <div class:list={['min-w-0', blocks.length > 0 && 'lg:col-span-2']}>
+          <ArticleBody><Content /></ArticleBody>
+        </div>
+        {blocks.length > 0 && <ArticleSidebar blocks={blocks} />}
+      </div>
+[%- else %]
+      <ArticleBody><Content /></ArticleBody>
+[%- endif %]
     </Section>
   </article>
 

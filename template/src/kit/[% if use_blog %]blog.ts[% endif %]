@@ -73,7 +73,14 @@ function referenced(name: string): string | undefined {
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : undefined;
 }
 
-/** The words of a Markdown text, without its marks, addresses, pictures and headings. */
+/**
+ * A ready-made block of the editor (article-sections.ts), such as `<Note text="Two > one" />`:
+ * its name, then its attributes. An attribute may hold a `>`, so the tag ends at the first one
+ * outside the quotes.
+ */
+export const SECTION_TAG = `<([A-Z][A-Za-z\\d]*)((?:\\s+[A-Za-z]+=(?:"[^"]*"|'[^']*'))*)\\s*/>`;
+
+/** The words of a Markdown text, without its marks, addresses, pictures, headings and blocks. */
 export function plainText(markdown: string): string {
   // The editor puts a backslash before a character that could be a mark, and writes a space at
   // the end of a paragraph as `&#x20;`. Such a character is set aside, so that `2 \* 3 \* 4`
@@ -83,6 +90,7 @@ export function plainText(markdown: string): string {
   return markdown
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/^```[\s\S]*?^```/gm, ' ')
+    .replace(new RegExp(`(?<!\\\\)${SECTION_TAG}`, 'g'), ' ')
     .replace(/\\$/gm, '')
     .replace(/\\([^\w\s]|_)/g, (_match, character: string) => hold(character))
     .replace(/&(#x[\da-f]{1,6}|#\d{1,7}|[a-z]+);/gi, (reference, name: string) => {

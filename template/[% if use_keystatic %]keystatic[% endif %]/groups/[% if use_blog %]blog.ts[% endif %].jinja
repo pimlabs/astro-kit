@@ -7,6 +7,7 @@ import { ARTICLE_STATUSES, SLUG } from '../../src/kit/blog';
 import { photoName } from '../../src/kit/photo';
 import { photo } from '../../src/kit/photo-field';
 import { withLibrary } from '../../src/kit/photo-library';
+import { articleSections } from '../sections';
 
 // Read by `src/content.config.ts` (the shape) and `src/lib/articles.ts` (the
 // rules). `path` and `format` here must match the globs there.
@@ -104,6 +105,7 @@ export const blogCollections = {
             heading: [2, 3, 4],
             image: { directory: image.directory, publicPath: '../../assets/images/posts', transformFilename: photoName },
           },
+          components: articleSections,
         })
       ),
     },

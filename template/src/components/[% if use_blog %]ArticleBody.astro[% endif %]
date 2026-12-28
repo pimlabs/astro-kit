@@ -1,0 +1,10 @@
+---
+/** The text of an article: <ArticleBody><Content /></ArticleBody>, with its ready-made blocks in place. */
+import { splitSections } from '../kit/article-sections';
+import ArticleSection from './ArticleSection.astro';
+import Prose from './Prose.astro';
+
+const parts = splitSections(await Astro.slots.render('default'));
+---
+
+<Prose>{parts.map((part) => (typeof part === 'string' ? <Fragment set:html={part} /> : <ArticleSection {...part} />))}</Prose>

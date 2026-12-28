@@ -13,14 +13,34 @@
  * needs no edit here.
  */
 import { Icon } from 'astro-icon/components';
+[%- if not use_widgets %]
+import ContactDetails from './ContactDetails.astro';
+[%- endif %]
 import Container from './Container.astro';
+[%- if use_widgets %]
+import FooterBlock from './FooterBlock.astro';
+import { LEGAL_NAV } from '../lib/nav';
+[%- else %]
 import { FOOTER_NAV, LEGAL_NAV } from '../lib/nav';
+[%- endif %]
 import { SITE_NAME } from '../lib/seo';
 import { SITE_SETTINGS } from '../lib/site-settings';
 import { UI } from '../lib/ui';
+[%- if use_widgets %]
+import { footerBlocks } from '../lib/widgets';
+[%- endif %]
+
+[%- if use_widgets %]
+
+const { identity, social } = SITE_SETTINGS;
+// The blocks an editor arranged. The last one shares its column with the social links.
+const blocks = await footerBlocks();
+const last = blocks.at(-1);
+[%- else %]
 
 const { identity, contact, address, social } = SITE_SETTINGS;
 const hasContact = Boolean(contact.email || contact.phone || address.lines.length > 0);
+[%- endif %]
 // Build year, so the line does not go stale every January.
 const year = new Date().getFullYear();
 ---
@@ -33,41 +53,13 @@ const year = new Date().getFullYear();
         {identity.statement && <p class="mt-4 max-w-text text-body text-muted">{identity.statement}</p>}
       </div>
 
-      {
-        hasContact && (
-          <div>
-            <h2 class="text-small text-muted">{UI.footer.contact}</h2>
-            {address.lines.length > 0 && (
-              <address class="mt-4 text-body not-italic">
-                {address.lines.map((line) => (
-                  <span class="block">{line}</span>
-                ))}
-              </address>
-            )}
-            <ul class="mt-4 flex flex-col gap-2 text-body">
-              {contact.email && (
-                <li>
-                  <a
-                    href={`mailto:${contact.email}`}
-                    data-track="email_click"
-                    data-track-placement="footer"
-                    class="focus-ring text-accent"
-                  >
-                    {contact.email}
-                  </a>
-                </li>
-              )}
-              {contact.phone && (
-                <li>
-                  <a href={`tel:${contact.phone.replace(/[^+\d]/g, '')}`} class="focus-ring text-accent">
-                    {contact.phone}
-                  </a>
-                </li>
-              )}
-            </ul>
-          </div>
-        )
-      }
+[%- if use_widgets %]
+      {blocks.slice(0, -1).map((block) => <FooterBlock {...block} />)}
+
+      <div class="flex flex-col gap-8">
+        {last && <FooterBlock {...last} />}
+[%- else %]
+      {hasContact && <ContactDetails heading={UI.footer.contact} />}
 
       <div class="flex flex-col gap-8">
         <nav aria-label={SITE_NAME}>
@@ -81,6 +73,7 @@ const year = new Date().getFullYear();
             ))}
           </ul>
         </nav>
+[%- endif %]
 
         {
           social.length > 0 && (
