@@ -100,6 +100,59 @@ describe('an editor saves', () => {
     expect(read(`${POSTS}/live.md`)).toBe(article('archived', 'v1'));
   });
 
+  test('another slug and another text in one save: the approved address and text stay', () => {
+    rmSync(join(root, `${POSTS}/live.md`));
+    write(`${POSTS}/moved.md`, `---\ntitle: "Other"\nstatus: published\n---\n\n${'Not a word of it is the same. '.repeat(20)}\n`);
+    git('mv', `${PHOTOS}/live`, `${PHOTOS}/moved`);
+    save(EDITOR);
+    expect(git('show', '--format=', '--name-status', '-M', 'HEAD')).toContain('D\t');
+    expect(holdUnapproved(root)).toEqual([{ slug: 'moved', hasApproved: true }]);
+    expect(read(`${POSTS}/live.md`)).toBe(article('published', 'v1'));
+    expect(read(`${PHOTOS}/live/cover.webp`)).toBe('photo 1');
+    expect(read(`${POSTS}/moved.md`)).toBeNull();
+  });
+
+  test('slugs in turn: each approved address stays', () => {
+    post('beta', 'published', 'beta');
+    post('gamma', 'published', 'gamma');
+    develop();
+    git('mv', `${POSTS}/beta.md`, `${POSTS}/alpha.md`);
+    save(EDITOR);
+    git('mv', `${POSTS}/gamma.md`, `${POSTS}/beta.md`);
+    save(EDITOR);
+    expect(holdUnapproved(root)).toHaveLength(2);
+    expect([read(`${POSTS}/beta.md`), read(`${POSTS}/gamma.md`), read(`${POSTS}/alpha.md`)]).toEqual([article('published', 'beta'), article('published', 'gamma'), null]);
+  });
+
+  test('a new article on the slug that another one has left: the approved one stays there', () => {
+    git('mv', `${POSTS}/live.md`, `${POSTS}/moved.md`);
+    save(EDITOR);
+    post('live', 'published', 'new');
+    save(EDITOR);
+    expect(holdUnapproved(root)).toEqual(expect.arrayContaining([{ slug: 'live', hasApproved: false }, { slug: 'moved', hasApproved: true }]));
+    expect(read(`${POSTS}/live.md`)).toBe(article('published', 'v1'));
+  });
+
+  test.each(['draft', 'archived'])('%s, and then published as it was: it is back on the site', (status) => {
+    post('live', status, 'v1');
+    save(EDITOR);
+    post('live', 'published', 'v1');
+    save(EDITOR);
+    expect(holdUnapproved(root)).toEqual([]);
+    // Not with another photo.
+    write(`${PHOTOS}/live/cover.webp`, 'photo 2');
+    save(EDITOR);
+    expect(holdUnapproved(root)).toEqual([{ slug: 'live', hasApproved: false }]);
+  });
+
+  test('what an approver took down stays down', () => {
+    post('live', 'archived', 'v1');
+    save(MODERATOR);
+    post('live', 'published', 'v1');
+    save(EDITOR);
+    expect(holdUnapproved(root)).toEqual([{ slug: 'live', hasApproved: false }]);
+  });
+
   test('without a name in the commit, or together with an approver: held', () => {
     post('live', 'published', 'v2');
     save();
@@ -148,6 +201,33 @@ describe('approved', () => {
     expect(holdUnapproved(root)).toEqual([]);
   });
 
+  test('what was saved before the list was empty for a while', () => {
+    post('live', 'published', 'v2');
+    save(EDITOR);
+    approve();
+    develop();
+    approve(MODERATOR);
+    develop();
+    expect(holdUnapproved(root)).toEqual([]);
+    post('live', 'published', 'v3');
+    save(EDITOR);
+    expect(holdUnapproved(root)).toEqual([{ slug: 'live', hasApproved: true }]);
+    expect(read(`${POSTS}/live.md`)).toBe(article('published', 'v2'));
+  });
+
+  test('a save of an approver while the list could not be read, once it is corrected', () => {
+    write('keystatic/approvers.json', '{"approvers":["Mo <moderator@example.com>"]}');
+    develop();
+    post('live', 'published', 'v2');
+    save(MODERATOR);
+    post('new', 'published', 'v1');
+    save(EDITOR);
+    expect(() => holdUnapproved(root)).toThrow();
+    approve(MODERATOR);
+    develop();
+    expect(holdUnapproved(root)).toEqual([{ slug: 'new', hasApproved: false }]);
+  });
+
   test('everything while nobody is listed', () => {
     post('new', 'published', 'v1');
     save(EDITOR);
@@ -158,7 +238,8 @@ describe('approved', () => {
 });
 
 test('reads the list and the names', () => {
-  expect(parseApprovers('{"approvers":[" A@B.com ",""]}')).toEqual(['a@b.com']);
+  expect(parseApprovers('{"approvers":[" A@B.com "]}')).toEqual(['a@b.com']);
+  for (const wrong of ['Ann <a@b.com>', 'a@b.com, c@d.com', 'a', '', 1, null]) expect(() => parseApprovers(JSON.stringify({ approvers: [wrong] }))).toThrow('is not an e-mail address');
   expect(() => parseApprovers('{"approvers":"a@b.com"}')).toThrow();
   expect(savedBy('Update x\n\nCo-authored-by: A B <A@b.com>\nCo-Authored-By: C <c@d.com>')).toEqual(['a@b.com', 'c@d.com']);
 });

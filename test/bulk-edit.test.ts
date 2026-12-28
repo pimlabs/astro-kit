@@ -83,6 +83,15 @@ test('one line changes, and every other byte of the article stays', () => {
   expect(changeArticle('---\ntitle: A\n---', row('a', { status: null, category: null }), { category: 'guides' })).toEqual({ text: '---\ntitle: A\ncategory: guides\n---' });
 });
 
+test('a category that YAML would read as something else is in quotes', async () => {
+  for (const slug of ['2026', '404', '2026-01-02', 'true', 'null', '1e3', '3d-scan']) {
+    const next = changeArticle(article(LIVE), row('a'), { category: slug });
+    expect(Bun.YAML.parse(next.text.split('---\n')[1])).toMatchObject({ category: slug, status: 'published' });
+    // And it is known again at the next change.
+    expect(changeArticle(next.text, row('a', { category: slug }), { category: 'news' })).toEqual({ text: article(LIVE.replace('"news"', 'news')) });
+  }
+});
+
 test('an article is left as it is when that is safer', () => {
   const why = (text: string, change = { status: 'archived' } as object, more = {}) => changeArticle(text, row('a', more), change);
   expect(why(article(LIVE), { status: 'published' })).toEqual({ why: 'same' });
@@ -94,7 +103,8 @@ test('an article is left as it is when that is safer', () => {
   for (const odd of ['status: >-\n  published\n', 'status: published # x\n', 'status: published\nstatus: draft\n', 'status:\n- published\n']) {
     expect(why(article(odd)), odd).toEqual({ why: 'unreadable' });
   }
-  for (const text of ['status: published\n', article(LIVE).replaceAll('\n', '\r\n')]) expect(why(text)).toEqual({ why: 'unreadable' });
+  // Each would get its new line in the wrong place.
+  for (const text of [`---\ntitle: A\n--- \n\nText.\n\n---\n`, article('"status": published\n'), 'status: published\n', article(LIVE).replaceAll('\n', '\r\n')]) expect(why(text)).toEqual({ why: 'unreadable' });
 });
 
 test('many articles are one commit, and undo brings back the exact files', async () => {

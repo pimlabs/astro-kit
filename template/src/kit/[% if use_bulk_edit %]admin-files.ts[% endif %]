@@ -40,6 +40,9 @@ export class SignedOut extends Error {}
 /** No answer to a save, so it may have been done. */
 export class NoAnswer extends Error {}
 
+/** Without a limit, a server that never answers leaves the editor with buttons that are off. */
+const inTime = () => ({ signal: AbortSignal.timeout(60_000) });
+
 const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
 /** The name git gives to a file with this content. */
@@ -88,6 +91,7 @@ export function cloudFiles(project: string): AdminFiles {
   };
   const ask = (operationName: keyof typeof QUERIES, variables: unknown) =>
     fetch(`${CLOUD}/v1/github/graphql`, {
+      ...inTime(),
       method: 'POST',
       headers: { ...headers(), 'content-type': 'application/json' },
       body: JSON.stringify({ operationName, variables, extensions: { persistedQuery: { version: 1, sha256Hash: QUERIES[operationName] } } }),
@@ -101,7 +105,7 @@ export function cloudFiles(project: string): AdminFiles {
       const repo = answer.data?.repository;
       const ref = repo?.refs?.nodes?.find((node: { name: string }) => node.name === branch);
       if (!ref) throw answer.errors ? problem(answer) : new Error(`No branch ${branch}`);
-      const { tree } = await (await ok(await fetch(`${CLOUD}/v1/github/trees/${ref.target.tree.oid}`, { headers: headers() }))).json();
+      const { tree } = await (await ok(await fetch(`${CLOUD}/v1/github/trees/${ref.target.tree.oid}`, { ...inTime(), headers: headers() }))).json();
       return {
         id: ref.target.oid,
         branch,
@@ -110,7 +114,7 @@ export function cloudFiles(project: string): AdminFiles {
       };
     },
     read: async (sha) =>
-      whole(await fetch(`${CLOUD}/v1/github/blob/${sha}`, { headers: { ...headers(), Accept: 'application/vnd.github.raw' } }), sha),
+      whole(await fetch(`${CLOUD}/v1/github/blob/${sha}`, { ...inTime(), headers: { ...headers(), Accept: 'application/vnd.github.raw' } }), sha),
     async save(at, message, additions) {
       const input = {
         branch: { branchName: at.branch, repositoryNameWithOwner: at.repo },

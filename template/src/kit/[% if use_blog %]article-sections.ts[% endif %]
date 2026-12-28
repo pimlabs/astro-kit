@@ -20,7 +20,7 @@ export const fromOneLine = (text: string) => text.replace(/\\(n|\\)/g, (_match, 
 
 interface Stored {
   parse: (value: never, extra: never) => unknown;
-  serialize: (value: never) => { value: unknown };
+  serialize: (value: never, extra: never) => { value: unknown };
 }
 
 /** The same field, with its text stored on one line. The page decodes every attribute, so every field of a block needs it. */
@@ -30,8 +30,9 @@ export function onOneLine<Field extends object>(field: Field): Field {
   return {
     ...field,
     parse: (value: unknown, extra: never) => parse((typeof value === 'string' ? fromOneLine(value) : value) as never, extra),
-    serialize: (value: never) => {
-      const saved = serialize(value);
+    // A photo field reads the second argument: the slug and where the photo goes.
+    serialize: (value: never, extra: never) => {
+      const saved = serialize(value, extra);
       return typeof saved.value === 'string' ? { ...saved, value: toOneLine(saved.value) } : saved;
     },
   };

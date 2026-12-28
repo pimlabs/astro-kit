@@ -12,8 +12,11 @@
  * What counts, always read along the first parents of main:
  *   - a commit that is not by Keystatic Cloud is a developer's, and approved. So is the
  *     merge of a pull request, whatever is in it: an editor cannot merge from the admin.
+ *     A merge made by `git pull` looks the same: docs/STARTER.md of the kit.
  *   - a save is judged by the list at the time of that save. A new list holds back
  *     nothing that is on the site already, and an approver who leaves takes nothing along.
+ *   - an empty list approves everything saved until then, also once it is filled again.
+ *   - an article exactly as it was approved, with its photos, needs no second approval.
  *   - Draft and Archived take effect whoever saves them: they only take something down.
  */
 import { execFileSync } from 'node:child_process';
@@ -47,7 +50,12 @@ interface Commit {
 export function parseApprovers(json: string): string[] {
   const { approvers } = JSON.parse(json) as { approvers?: unknown };
   if (!Array.isArray(approvers)) throw new Error(`${APPROVERS}: "approvers" must be a list of e-mail addresses.`);
-  return approvers.map((approver) => String(approver).trim().toLowerCase()).filter(Boolean);
+  return approvers.map((approver) => {
+    const email = String(approver).trim().toLowerCase();
+    // One that matches nobody would hold back everything, and nobody would know why.
+    if (!/^[^\s<>@,;"]+@[^\s<>@,;"]+$/.test(email)) throw new Error(`${APPROVERS}: "${approver}" is not an e-mail address. Write only the address, such as "name@example.com".`);
+    return email;
+  });
 }
 
 /** The list as it is now. A site that has just turned this on has no file yet, which lists nobody. */
@@ -75,13 +83,23 @@ function readCommits(git: (...args: string[]) => string): Commit[] {
       const [sha = '', author = '', message = '', changes = ''] = record.split('\x1f');
       const files = new Set<string>();
       const renamed = new Map<string, string>();
+      const [added, deleted]: [string[], string[]] = [[], []];
       for (const line of changes.split('\n').filter(Boolean)) {
         const [kind = '', from = '', to] = line.split('\t');
-        files.add(to ?? from);
+        files.add(from).add(to ?? from);
         if (to && kind.startsWith('R')) renamed.set(to, from);
+        else if (from.startsWith(POSTS) && from.endsWith('.md')) (kind === 'A' ? added : kind === 'D' ? deleted : []).push(from);
       }
+      // A save is about one article: a new slug, with a text so new that git sees two files.
+      if (KEYSTATIC_CLOUD.test(author) && added.length === 1 && deleted.length === 1) renamed.set(added[0]!, deleted[0]!);
       return { sha, author, message, files, renamed };
     });
+}
+
+interface Version {
+  sha: string;
+  path: string;
+  article: string;
 }
 
 /** Changes the files below `root`, and returns what it held back. */
@@ -96,75 +114,89 @@ export function holdUnapproved(root = process.cwd()): HeldArticle[] {
     }
   };
 
-  if (readApprovers(root).length === 0) return [];
+  const today = readApprovers(root);
+  if (today.length === 0) return [];
   // Without the full history an approved version may be out of reach, and a live article would vanish.
   if (git('rev-parse', '--is-shallow-repository').trim() === 'true') throw new Error('approval: this needs the full git history (fetch-depth: 0).');
+
+  /** Null: it cannot be read. */
+  const listAt = (sha: string): string[] | null => {
+    try {
+      return parseApprovers(at(sha, APPROVERS) ?? '{"approvers":[]}');
+    } catch {
+      return null;
+    }
+  };
+  // Everything older than this place on main has been on the site while the list was empty.
+  const order = new Map(git('rev-list', '--first-parent', 'HEAD').split('\n').map((sha, place) => [sha, place]));
+  const lists = git('log', '--first-parent', '-m', '--format=%H', '--', APPROVERS).split('\n').filter(Boolean);
+  const filled = lists.find((_, i) => i === lists.length - 1 || listAt(lists[i + 1]!)?.length === 0);
+  const released = filled ? order.get(filled)! : Infinity;
 
   const commits = readCommits(git);
   const verdicts = new Map<string, boolean>();
   const isApproved = ({ sha, author, message }: Commit): boolean => {
-    if (!KEYSTATIC_CLOUD.test(author)) return true;
+    if (!KEYSTATIC_CLOUD.test(author) || order.get(sha)! > released) return true;
     const known = verdicts.get(sha);
     if (known !== undefined) return known;
-    let approvers: string[] = [];
-    let isReadable = true;
-    try {
-      approvers = parseApprovers(at(sha, APPROVERS) ?? '{"approvers":[]}');
-    } catch {
-      isReadable = false;
-    }
+    // With a list that could not be read, nothing was built.
+    const approvers = listAt(sha) ?? today;
     const people = savedBy(message);
-    const verdict = isReadable && (approvers.length === 0 || (people.length > 0 && people.every((person) => approvers.includes(person))));
+    const verdict = approvers.length === 0 || (people.length > 0 && people.every((person) => approvers.includes(person)));
     verdicts.set(sha, verdict);
     return verdict;
   };
 
-  const held: (HeldArticle & { restore: { sha: string; path: string; article: string } | null })[] = [];
-  for (const name of readdirSync(join(root, POSTS)).filter((file) => file.endsWith('.md'))) {
-    const slug = name.slice(0, -3);
-    if (statusOf(readFileSync(join(root, POSTS, name), 'utf8')) !== 'published') continue;
+  const photosOf = (path: string) => `${PHOTOS}/${path.slice(POSTS.length + 1, -3)}`;
+  /** The photos of an article as one id, or null without any. */
+  const photosAt = (sha: string, path: string) => (at(sha, photosOf(path)) === null ? null : git('rev-parse', `${sha}:${photosOf(path)}`));
 
-    let path = `${POSTS}/${name}`;
-    let isNewest = true;
-    let restore: { sha: string; path: string; article: string } | null = null;
+  const held: { slug: string; path: string; now: string; restore: Version | null; isPlaced: boolean }[] = [];
+  for (const name of readdirSync(join(root, POSTS)).filter((file) => file.endsWith('.md'))) {
+    const own = `${POSTS}/${name}`;
+    const now = readFileSync(join(root, own), 'utf8');
+    if (statusOf(now) !== 'published') continue;
+
+    let path = own;
     let isHeld = false;
+    let approved: Version | null = null;
+    /** Where an editor took it down. */
+    let down: Version | null = null;
     for (const commit of commits) {
-      const photos = `${PHOTOS}/${path.slice(POSTS.length + 1, -3)}/`;
-      if (!commit.files.has(path) && ![...commit.files].some((file) => file.startsWith(photos))) continue;
-      const approved = isApproved(commit);
-      if (isNewest && approved) break;
-      isNewest = false;
+      if (!commit.files.has(path) && ![...commit.files].some((file) => file.startsWith(`${photosOf(path)}/`))) continue;
+      const isGood = isApproved(commit);
+      if (!isHeld && isGood) break;
       isHeld = true;
       const article = at(commit.sha, path);
       // Deleted here, and made again later: a new article.
       if (article === null) break;
-      if (approved || statusOf(article) !== 'published') {
-        restore = { sha: commit.sha, path, article };
+      if (isGood) {
+        approved = { sha: commit.sha, path, article };
         break;
       }
+      if (statusOf(article) !== 'published') down ??= { sha: commit.sha, path, article };
       path = commit.renamed.get(path) ?? path;
     }
-    if (isHeld) held.push({ slug, hasApproved: restore !== null && statusOf(restore.article) === 'published', restore });
+    // Taken down by an editor and put back, with nothing changed.
+    if (approved?.path === own && approved.article === now && photosAt(approved.sha, own) === photosAt('HEAD', own)) continue;
+    if (isHeld) held.push({ slug: name.slice(0, -3), path: own, now, restore: down ?? approved, isPlaced: false });
   }
 
-  // Only now, so that every article above was judged as it is in git.
-  for (const article of held) {
-    const file = join(root, POSTS, `${article.slug}.md`);
+  // Only now, so that every article above was judged as it is in git. And all of them leave
+  // first: a slug that an editor changed goes back too, perhaps to one that another has taken.
+  for (const { path } of held) rmSync(join(root, path));
+  const isFree = (path: string) => !existsSync(join(root, path));
+  for (const article of held.toSorted((a, b) => Number(a.restore?.path !== a.path) - Number(b.restore?.path !== b.path))) {
     const { restore } = article;
-    // The address belongs to another article by now.
-    const isTaken = restore !== null && join(root, restore.path) !== file && existsSync(join(root, restore.path));
-    if (!restore || isTaken) {
-      article.hasApproved = false;
-      writeFileSync(file, readFileSync(file, 'utf8').replace(/^status:.*$/m, 'status: draft'));
-      continue;
-    }
-    // A slug that an editor changed is a change like any other: the approved address stays.
-    if (join(root, restore.path) !== file) rmSync(file);
+    if (!restore || !isFree(restore.path)) continue;
     writeFileSync(join(root, restore.path), restore.article);
-    const photos = `${PHOTOS}/${restore.path.slice(POSTS.length + 1, -3)}`;
-    if (at(restore.sha, photos) !== null) git('restore', `--source=${restore.sha}`, '--worktree', '--', photos);
+    if (photosAt(restore.sha, restore.path) !== null) git('restore', `--source=${restore.sha}`, '--worktree', '--', photosOf(restore.path));
+    article.isPlaced = true;
   }
-  return held.map(({ slug, hasApproved }) => ({ slug, hasApproved }));
+  for (const { path, now, isPlaced } of held) {
+    if (!isPlaced && isFree(path)) writeFileSync(join(root, path), now.replace(/^status:.*$/m, 'status: draft'));
+  }
+  return held.map(({ slug, restore, isPlaced }) => ({ slug, hasApproved: isPlaced && statusOf(restore!.article) === 'published' }));
 }
 
 /** For src/pages/admin-data/dashboard.json.ts: whether anybody approves, and what this build holds back. */
