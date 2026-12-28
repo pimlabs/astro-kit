@@ -326,6 +326,12 @@ Every trap below builds green and deploys green; the damage shows up later or ne
 - Fix: `previewUrl: branchPreview('/blog/{slug}/')`, from `src/kit/branch-preview.ts` (kit releases after v0.13.0), and `astro-kit update --set workers_subdomain=<account subdomain>`. A page of your own below `/keystatic/` cannot do this: the admin rules in `public/_redirects` win over a file, so it is never served.
 - Check: `grep -rnE "previewUrl: *['\"]/" keystatic keystatic.config.ts 2>/dev/null; [ -f src/kit/branch-preview.ts ] && grep -qE "^ *workers_subdomain: *(''|\"\")? *$" .astro-kit.yml && echo "AFFECTED: workers_subdomain is empty, so no preview of a branch is linked"`
 
+### admin-css-after-the-site
+- Symptom: a rule for the admin in a stylesheet of the site's own stops working after `astro-kit update`, when the kit styles a class of the same name. All of the kit's begin with `admin-`.
+- Why it is silent: both rules are valid and equally strong, so the one that loads last wins, and nothing opens the admin to look. The admin page imported `src/kit/admin.css` after `keystatic.config.ts`, which brings the site's stylesheet.
+- Fix: move `import '../../kit/admin.css';` in `src/pages/keystatic/[...params].astro` above all other imports, as new sites have it (kit releases after v0.16.0). It is a starter file, so `astro-kit update` never does this in an existing site.
+- Check: `f='src/pages/keystatic/[...params].astro'; [ ! -f "$f" ] || grep '^import ' "$f" | head -1 | grep -q 'kit/admin\.css' || grep -rlE "^import ['\"][^'\"]+\.css['\"]" keystatic keystatic.config.ts 2>/dev/null | sed 's/^/REVIEW: loads before the styles of the kit: /'`
+
 ### custom-domain-existing-dns
 - Symptom: the trigger step fails with "already has externally managed DNS records", or a deploy from CI replaces the old DNS record and the old site is gone with no copy of the record, or, with no `routes` entry at all, the site is served only from `workers.dev`.
 - Why it is silent: without an interactive terminal wrangler 4.177.0 sends `override_existing_dns_record: true` and asks nothing (read in its source, not tried on a real zone). When Cloudflare refuses instead, the upload and activation succeed, so production keeps serving the old origin. A zone route also restores the old origin on removal instead of erroring.

@@ -184,6 +184,8 @@ writing another custom field:
   default-export the result of `menuIconStyle()`, or the menu has no icons.
 - `src/kit/admin.css` styles these through roles, ids and theme variables, never
   through a class name Keystatic generates, because those change with a version.
+  Never edit it. Styles of the site's own go in a file that `keystatic.config.ts`
+  imports, and they win because the admin page imports the kit's first: keep that order.
 
 ## Articles
 
