@@ -8,7 +8,7 @@
 // where the list is sorted (`parseSlugForSort`).
 import type { Collection, ComponentSchema } from '@keystatic/core';
 import { type ArticleRow, dayOf } from './article-rows';
-import { reportFailure } from './keystatic-screen';
+import { POSTS, reportFailure } from './keystatic-screen';
 
 type Read = (value: unknown, args?: { slug: string }) => unknown;
 interface Reader {
@@ -28,13 +28,17 @@ const TELLS: Record<string, (row: ArticleRow, value: unknown) => void> = {
 
 const blank = (slug: string): ArticleRow => ({ slug, title: '', status: null, publishDate: null, category: null, tags: [] });
 
-let known: readonly ArticleRow[] = [];
+const NONE: readonly ArticleRow[] = [];
+let known = NONE;
+/** The address of the list that `known` was read at. Another branch has another one. */
+let knownAt = '';
 /** Of the visit to the list that is going on. */
 let read: ReadonlyMap<string, ArticleRow> = new Map();
 let names = new Set<string>();
 const listeners = new Set<() => void>();
 
-export const articles = (): readonly ArticleRow[] => known;
+/** `base` is the address of the list, with the branch in it: '/keystatic/branch/spring/collection/posts'. */
+export const articles = (base: string): readonly ArticleRow[] => (base === knownAt ? known : NONE);
 
 export function onArticles(listener: () => void): () => void {
   listeners.add(listener);
@@ -52,6 +56,7 @@ function publish() {
   if (read.size === 0) return;
   const unread = [...names].filter((slug) => !read.has(slug));
   known = [...read.values(), ...unread.map((slug) => ({ ...blank(slug), isUnreadable: true }))];
+  [, knownAt = ''] = POSTS.exec(window.location.pathname) ?? [];
   for (const listener of listeners) listener();
 }
 
