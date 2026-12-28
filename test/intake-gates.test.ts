@@ -152,8 +152,9 @@ describe('check-spec: one case per check', () => {
   describe('seo: a string changed in the admin after approval', () => {
     const SETTINGS = 'src/data/site-settings.json';
     const settings = (name: string, defaultTitle: string, defaultDescription: string) => ({ [SETTINGS]: JSON.stringify({ identity: { name }, seo: { defaultTitle, defaultDescription } }) });
+    // maintenance.auto: since 2.47, a commit leaves it running in the background, and it then changes .git while a test removes it.
     const git = (dir: string, ...args: string[]) => {
-      const r = Bun.spawnSync(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, stdin: 'ignore' });
+      const r = Bun.spawnSync(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, stdin: 'ignore' });
       if (r.exitCode !== 0) throw new Error(r.stderr.toString());
     };
     const commit = (dir: string, files: Record<string, string | null>) => { put(dir, files); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'change'); };
