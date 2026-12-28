@@ -8,6 +8,7 @@ import { mergeUrlMap, parseUrlMap } from '../../src/intake/urlmap.ts';
 import { CrawlQueue, groupOf } from '../../src/intake/queue.ts';
 import { designPages, type AuditUrl } from '../../src/intake/audit.ts';
 import { kmeans, parseSitemap } from './internals.ts';
+import { failure } from '../failure.ts';
 
 const url = (path: string, o: Partial<AuditUrl> = {}): AuditUrl => ({ path, kind: 'page', status: 200, location: null, contentType: 'text/html', fetched: true, sources: [], lastmod: null, ...o });
 
@@ -76,6 +77,27 @@ describe('polite', () => {
     while (Date.now() < until);
     await Promise.all(runs);
     expect(starts[2] - starts[1]).toBeGreaterThanOrEqual(55);
+  });
+
+  test('a start that is held up as it begins pushes the next one back too', async () => {
+    const l = new Limiter(60, 2);
+    const starts: number[] = [];
+    const start = async (holdMs: number) => {
+      Bun.sleepSync(holdMs);
+      starts.push(Date.now());
+    };
+    await Promise.all([l.run(() => start(30)), l.run(() => start(0))]);
+    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(55);
+  });
+
+  test('a run that throws does not stop the ones after it', async () => {
+    const l = new Limiter(1, 2);
+    const thrown = l.run(() => {
+      throw new Error('no page');
+    });
+    const next = l.run(async () => 'ran');
+    expect((await failure(thrown)).message).toBe('no page');
+    expect(await next).toBe('ran');
   });
 });
 

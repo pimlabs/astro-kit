@@ -23,6 +23,7 @@ The releases up to v0.13.0 were made before this repository was public. They sta
   - The numbers on the front page of the admin lead to the list with that status, and a button there opens the calendar.
   - The photo library says in which articles a photo is used, with a link to each, and finds a photo by any of their titles.
   - New sites with `use_blog` have all of it. **Existing sites with this blog, by hand and optional:** put `withArticleList(...)` around `collection({ ... })` of `posts` in `keystatic/groups/blog.ts`, and copy `src/pages/admin-data/` from a scratch `astro-kit new --set use_blog=true` for the names of the categories and the use of a photo. Without these steps the admin works as before.
+- `capture` and `audit` keep the full gap between two requests to a host, also when a busy machine holds one up just as it starts. The next one could follow too soon.
 
 ## v0.15.0 (2026-12-28)
 
