@@ -1,0 +1,64 @@
+/**
+ * The ready-made blocks an editor puts in the middle of an article. Pure: the admin loads it too.
+ *
+ * In the Markdown file a block is one tag without children, `<ReadAlso post="first-steps" />`.
+ * Markdown leaves a tag it does not know alone, so it is still there in the rendered HTML, where
+ * the page puts a component in its place. No MDX is needed on the site. A block must not have
+ * children: the editor indents them, and Markdown would print their marks as text.
+ */
+import { SECTION_TAG } from './blog';
+
+export interface ArticleSection {
+  /** The name of the tag. It starts with a capital, which no HTML from Markdown does. */
+  name: string;
+  props: Record<string, string>;
+}
+
+/** An empty line inside a tag would end it in Markdown, so a text of several lines is stored on one. */
+export const toOneLine = (text: string) => text.replaceAll('\\', '\\\\').replace(/\r?\n/g, '\\n');
+export const fromOneLine = (text: string) => text.replace(/\\(n|\\)/g, (_match, mark: string) => (mark === 'n' ? '\n' : mark));
+
+interface Stored {
+  parse: (value: never, extra: never) => unknown;
+  serialize: (value: never) => { value: unknown };
+}
+
+/** The same field, with its text stored on one line. The page decodes every attribute, so every field of a block needs it. */
+export function onOneLine<Field extends object>(field: Field): Field {
+  const { parse, serialize } = field as unknown as Stored;
+  if (!parse || !serialize) return field;
+  return {
+    ...field,
+    parse: (value: unknown, extra: never) => parse((typeof value === 'string' ? fromOneLine(value) : value) as never, extra),
+    serialize: (value: never) => {
+      const saved = serialize(value);
+      return typeof saved.value === 'string' ? { ...saved, value: toOneLine(saved.value) } : saved;
+    },
+  };
+}
+
+const ATTRIBUTE = /([A-Za-z_][\w-]*)=(?:"([^"]*)"|'([^']*)')/g;
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+const withoutReferences = (value: string) =>
+  value.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos));/gi, (whole, hex?: string, decimal?: string, name?: string) => {
+    if (name) return NAMED[name.toLowerCase()] ?? whole;
+    const code = hex ? parseInt(hex, 16) : Number(decimal);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+
+/** The rendered HTML of an article, cut at its blocks. */
+export function splitSections(html: string): (string | ArticleSection)[] {
+  const parts: (string | ArticleSection)[] = [];
+  let end = 0;
+  // Markdown puts a paragraph around a tag that is written over several lines.
+  for (const match of html.matchAll(new RegExp(`<p>\\s*${SECTION_TAG}\\s*</p>|${SECTION_TAG}`, 'g'))) {
+    const attributes = match[2] ?? match[4] ?? '';
+    const props = Object.fromEntries(
+      [...attributes.matchAll(ATTRIBUTE)].map(([, key = '', double, single]) => [key, fromOneLine(withoutReferences(double ?? single ?? '')).trim()])
+    );
+    parts.push(html.slice(end, match.index), { name: match[1] ?? match[3] ?? '', props });
+    end = match.index + match[0].length;
+  }
+  return [...parts, html.slice(end)].filter((part) => part !== '');
+}

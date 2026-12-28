@@ -284,6 +284,12 @@ Every trap below builds green and deploys green; the damage shows up later or ne
 - Fix: give a `fields.markdoc` body saved as `.md` the options `table: false` and `heading: [2, 3]`, and let the layout print a body `h1` as `h2`, as `LegalLayout.astro` in new sites does: the heading option limits the menu, and a pasted `# Title` still saves. First remove saved tables, because the admin refuses to open a text that holds one once the option is off, and `check:data` does not notice. A body that needs tables uses `fields.mdx({ extension: 'md' })`.
 - Check: `grep -rnE "^(\{%|#) " --include='*.md' src/content 2>/dev/null; grep -rnE "fields\.markdoc\(" keystatic 2>/dev/null`  (review: raw tags and Heading 1 lines already saved, and bodies whose options to read)
 
+### keystatic-block-in-markdown
+- Symptom: a ready-made block of the editor shows its marks as text, or the text after its first empty line stands outside it.
+- Why it is silent: the editor shows the block as it should be, and saves it as a tag in a `.md` file. Markdown ends such a tag at an empty line, and reads the indented children of a `wrapper` as Markdown or as code. The build and every check pass.
+- Fix: only blocks without children, whose attributes are texts on one line. `articleSection()` in `src/kit/admin-sections.ts` makes such a block and stores a text of several lines on one. The page finds the tags with `splitSections()`.
+- Check: `grep -rnE "\b(wrapper|repeating)\(" keystatic 2>/dev/null`  (review: blocks with children in a body that is saved as `.md`)
+
 ### keystatic-url-without-scheme
 - Symptom: a social icon or another link typed in the admin opens a 404 on the site itself.
 - Why it is silent: `fields.url` accepts `instagram.com/acme`, which a browser reads as a path. The build passes, and the same value goes into the JSON-LD `sameAs`.

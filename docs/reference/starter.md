@@ -31,6 +31,12 @@ Shown with every feature on. Why each piece is shaped this way is in [../STARTER
 
 ## Components
 
+### `src/components/ArticleBody.astro`
+
+The text of an article: \<ArticleBody>\<Content />\</ArticleBody>, with its ready-made blocks in place.
+
+No props.
+
 ### `src/components/ArticleCard.astro`
 
 An article in a list: photo, category, title, summary and date. The whole card is one link.
@@ -40,6 +46,22 @@ interface Props {
   article: Article;
   /** The level of the title, one below the heading above the list. */
   as?: 'h2' | 'h3';
+}
+```
+
+### `src/components/ArticleSection.astro`
+
+One ready-made block in the text of an article (src/kit/article-sections.ts). Its fields are in keystatic/sections.ts. An article it points at may be gone or not yet published: then the page shows nothing there, and the build says so.
+
+No props.
+
+### `src/components/ArticleSidebar.astro`
+
+The blocks beside an article, as src/lib/widgets.ts filled them.
+
+```ts
+interface Props {
+  blocks: WidgetBlock[];
 }
 ```
 
@@ -77,6 +99,30 @@ The \<body> half of the analytics layer. Layout renders it after \<Footer />.
 
 No props.
 
+### `src/components/ContactBox.astro`
+
+An invitation to get in touch, inside an article or beside it.
+
+```ts
+interface Props {
+  /** Empty: the heading of the Contact page. */
+  heading?: string;
+  text?: string;
+  /** Reported with a click. */
+  placement: string;
+}
+```
+
+### `src/components/ContactDetails.astro`
+
+The contact details of the footer, from SITE_SETTINGS. The caller checks that there are any.
+
+```ts
+interface Props {
+  heading: string;
+}
+```
+
 ### `src/components/ContactForm.tsx`
 
 The contact form island. See .claude/rules/forms.md before changing it.
@@ -108,6 +154,12 @@ interface Props extends HTMLAttributes<'div'> {
 ### `src/components/Footer.astro`
 
 The site footer. Every block renders only when its data is set, so an empty site setting leaves no empty heading behind: statement, address lines, email, phone, social links, navigation, legal links and the copyright.
+
+No props.
+
+### `src/components/FooterBlock.astro`
+
+One block of the footer, as src/lib/widgets.ts filled it.
 
 No props.
 
@@ -620,6 +672,29 @@ export interface WhatsAppSettings {
 }
 
 export const WHATSAPP: WhatsAppSettings;
+```
+
+### `src/lib/widgets.ts`
+
+The blocks an editor arranges in the footer and beside an article (src/data/widgets.json, the menu Widgets of the admin). `discriminant` is the word Keystatic uses for the kind of a block.
+
+```ts
+export interface Link {
+  label: string;
+  href: string;
+}
+
+export interface WidgetBlock {
+  kind: string;
+  /** Empty: the block shows no heading. */
+  heading: string;
+  text: string;
+  links: Link[];
+}
+
+export const footerBlocks = async () => (await Promise.all(WIDGETS.footer.map((widget) => filled(widget)))).flat();
+
+export const sidebarBlocks = async (article: Article) => (await Promise.all(WIDGETS.sidebar.map((widget) => filled(widget, article)))).flat();
 ```
 
 ## Design tokens

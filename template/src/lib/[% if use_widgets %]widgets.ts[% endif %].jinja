@@ -1,0 +1,85 @@
+/**
+ * The blocks an editor arranges in the footer[% if use_blog %] and beside an article[% endif %] (src/data/widgets.json, the
+ * menu Widgets of the admin). `discriminant` is the word Keystatic uses for the kind of a block.
+ *
+ * A block with nothing to show is left out, and so is a kind this file does not know. But an old
+ * kind in the data fails check-keystatic-data.mjs, and with it a deploy, because the admin can no
+ * longer open the file. A new kind goes here, in keystatic/groups/widgets.ts and in
+ * the component that prints it.
+ */
+import { z } from 'astro/zod';
+import raw from '../data/widgets.json';
+[%- if use_blog %]
+import { relatedTo } from '../kit/blog';
+import { getArticles, getCategories, type Article } from './articles';
+[%- endif %]
+import { FOOTER_NAV } from './nav';
+import { SITE_SETTINGS } from './site-settings';
+import { UI } from './ui';
+
+const text = z
+  .string()
+  .nullish()
+  .transform((value) => value?.trim() ?? '');
+
+const widgets = z
+  .array(z.object({ discriminant: z.string(), value: z.object({ heading: text, text[% if use_blog %], limit: z.number().nullish()[% endif %] }).nullish() }))
+  .nullish()
+  .transform((list) => (list ?? []).map(({ discriminant, value }) => ({ kind: discriminant, heading: '', text: '', ...value })));
+
+const WIDGETS = z.object({ footer: widgets[% if use_blog %], sidebar: widgets[% endif %] }).parse(raw);
+type Widget = (typeof WIDGETS)['footer'][number];
+
+export interface Link {
+  label: string;
+  href: string;
+}
+
+export interface WidgetBlock {
+  kind: string;
+  /** Empty: the block shows no heading. */
+  heading: string;
+  text: string;
+  links: Link[];
+}
+
+/** One widget with what it shows, or nothing. */
+async function filled({ kind, heading, text[% if use_blog %], limit[% endif %] }: Widget[% if use_blog %], article?: Article[% endif %]): Promise<WidgetBlock[]> {
+[%- if use_blog %]
+  const linksTo = (articles: Article[]) => articles.map(({ title, path }) => ({ label: title, href: path }));
+  const count = Math.max(1, limit ?? 5);
+[%- endif %]
+  switch (kind) {
+    case 'text':
+      return heading || text ? [{ kind, heading, text, links: [] }] : [];
+    case 'contact': {
+      const { contact, address } = SITE_SETTINGS;
+[%- if use_blog %]
+      // Beside an article it is an invitation, which needs no details.
+      if (article) return [{ kind, heading, text, links: [] }];
+[%- endif %]
+      return contact.email || contact.phone || address.lines.length > 0 ? [{ kind, heading: heading || UI.footer.contact, text, links: [] }] : [];
+    }
+    case 'pages':
+      return withLinks(FOOTER_NAV.map(({ label, href }) => ({ label, href })), heading);
+[%- if use_blog %]
+    case 'topics':
+      return withLinks((await getCategories()).map(({ name, path }) => ({ label: name, href: path })), heading || UI.blog.categories);
+    case 'latest':
+      return withLinks(linksTo((await getArticles()).filter(({ slug }) => slug !== article?.slug).slice(0, count)), heading || UI.blog.latest);
+    case 'related':
+      return article ? withLinks(linksTo(relatedTo(article, await getArticles(), count)), heading || UI.blog.related) : [];
+[%- endif %]
+    default:
+      return [];
+  }
+
+  function withLinks(links: Link[], heading: string): WidgetBlock[] {
+    return links.length > 0 ? [{ kind, heading, text: '', links }] : [];
+  }
+}
+
+export const footerBlocks = async () => (await Promise.all(WIDGETS.footer.map((widget) => filled(widget)))).flat();
+[%- if use_blog %]
+export const sidebarBlocks = async (article: Article) => (await Promise.all(WIDGETS.sidebar.map((widget) => filled(widget, article)))).flat();
+[%- endif %]

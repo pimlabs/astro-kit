@@ -239,6 +239,15 @@ questions:
       the related articles. Edited in the admin when use_keystatic is on.
     default: false
 
+  - name: use_widgets
+    type: bool
+    help: >-
+      An editor arranges the blocks of the footer in the admin, and with a blog
+      also blocks beside every article: contact details, lists of links, a text.
+      Off, the footer is code.
+    when: "[[ use_keystatic ]]"
+    default: false
+
   - name: use_analytics
     type: bool
     ask: core

@@ -1,0 +1,39 @@
+// The ready-made blocks an editor puts in the middle of an article: the + in the bar of the
+// editor, or a / on an empty line. Each is saved as one tag in the Markdown, which
+// article-sections.ts finds again in the page. The blocks of this site are in keystatic/sections.ts.
+import type { ComponentSchema, ObjectField, ParsedValueForComponentSchema } from '@keystatic/core';
+import { block } from '@keystatic/core/content-components';
+import { createElement as h } from 'react';
+import { OwnPart } from './admin-safe';
+import { onOneLine } from './article-sections';
+
+type Value<Schema extends Record<string, ComponentSchema>> = ParsedValueForComponentSchema<ObjectField<Schema>>;
+
+interface SectionConfig<Schema extends Record<string, ComponentSchema>> {
+  label: string;
+  /** Under the label, in the list the editor picks from. */
+  description: string;
+  /**
+   * The `body` of an icon of 24 by 24, from https://lucide.dev/icons. A string, because the
+   * whole set would make the admin much heavier.
+   */
+  icon: string;
+  /** Fields that save a text: `fields.text`, `fields.select`, `fields.relationship`. */
+  schema: Schema;
+  /** What stands in the text for the editor, under the label. */
+  preview: (value: Value<Schema>) => { title?: string | null; text?: string | null };
+}
+
+/** A block for the `components` of a `fields.mdx` body. It has no children: see article-sections.ts. */
+export function articleSection<Schema extends Record<string, ComponentSchema>>({ icon, preview, schema, ...config }: SectionConfig<Schema>) {
+  const Preview = ({ value }: { value: Value<Schema> }) => {
+    const { title, text } = preview(value);
+    return h('div', { className: 'admin-block' }, title && h('p', { className: 'admin-block-title' }, title), text && h('p', null, text));
+  };
+  return block<Schema>({
+    ...config,
+    schema: Object.fromEntries(Object.entries(schema).map(([key, field]) => [key, onOneLine(field)])) as Schema,
+    icon: h('svg', { viewBox: '0 0 24 24', 'aria-hidden': true, dangerouslySetInnerHTML: { __html: icon } }),
+    ContentView: ({ value }) => h(OwnPart, { name: 'block' }, h(Preview, { value })),
+  });
+}

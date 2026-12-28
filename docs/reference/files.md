@@ -4,7 +4,7 @@
 
 Every path the template renders, once with default answers and once with every boolean question set to true and `intake` set to `rebuild`. "Gated by" lists the questions that, switched off alone (`none` for `intake`), remove the file; `intake=rebuild` means `new` does not bring it either.
 
-## Managed (56)
+## Managed (58)
 
 Kept current by `astro-kit update`.
 
@@ -50,12 +50,14 @@ Kept current by `astro-kit update`.
 | `src/kit/admin-menu.ts` | `use_keystatic` | yes | yes |
 | `src/kit/admin-panel.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-safe.ts` | `use_keystatic` | yes | yes |
+| `src/kit/admin-sections.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin.css` | `use_keystatic` | yes | yes |
 | `src/kit/analytics.test.ts` | `use_analytics` | yes | yes |
 | `src/kit/analytics.ts` | `use_analytics` | yes | yes |
 | `src/kit/article-order.mjs` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/article-reader.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/article-rows.ts` | `use_keystatic`, `use_blog` | no | yes |
+| `src/kit/article-sections.ts` | `use_blog` | no | yes |
 | `src/kit/blog.ts` | `use_blog` | no | yes |
 | `src/kit/branch-preview.ts` | `use_keystatic` | yes | yes |
 | `src/kit/keystatic-api.ts` | `use_keystatic` | yes | yes |
@@ -67,7 +69,7 @@ Kept current by `astro-kit update`.
 | `src/pages/keystatic/[...params].astro` | `use_keystatic` | yes | yes |
 | `wrangler.jsonc` |  | yes | yes |
 
-## Starter (102)
+## Starter (112)
 
 Written once by `new`, then owned by the site.
 
@@ -90,7 +92,9 @@ Written once by `new`, then owned by the site.
 | `keystatic/groups/contact.ts` | `use_keystatic` | yes | yes |
 | `keystatic/groups/legal.ts` | `use_keystatic` | yes | yes |
 | `keystatic/groups/settings.ts` | `use_keystatic` | yes | yes |
+| `keystatic/groups/widgets.ts` | `use_keystatic`, `use_widgets` | no | yes |
 | `keystatic/menu-icons.ts` | `use_keystatic` | yes | yes |
+| `keystatic/sections.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `package.json` |  | yes | yes |
 | `public/_redirects` |  | yes | yes |
 | `public/apple-touch-icon.png` |  | yes | yes |
@@ -114,13 +118,19 @@ Written once by `new`, then owned by the site.
 | `spec/sources/README.md` | `intake` | no | yes |
 | `src/assets/og/Geist-Regular.ttf` |  | yes | yes |
 | `src/assets/og/OFL.txt` |  | yes | yes |
+| `src/components/ArticleBody.astro` | `use_blog` | no | yes |
 | `src/components/ArticleCard.astro` | `use_blog` | no | yes |
+| `src/components/ArticleSection.astro` | `use_blog` | no | yes |
+| `src/components/ArticleSidebar.astro` | `use_keystatic`, `use_blog`, `use_widgets` | no | yes |
 | `src/components/Breadcrumbs.astro` |  | yes | yes |
 | `src/components/Button.astro` |  | yes | yes |
 | `src/components/ConsentBanner.astro` | `use_analytics` | yes | yes |
+| `src/components/ContactBox.astro` | `use_blog` | no | yes |
+| `src/components/ContactDetails.astro` |  | yes | yes |
 | `src/components/ContactForm.tsx` | `use_web3forms` | yes | yes |
 | `src/components/Container.astro` |  | yes | yes |
 | `src/components/Footer.astro` |  | yes | yes |
+| `src/components/FooterBlock.astro` | `use_keystatic`, `use_widgets` | no | yes |
 | `src/components/Header.astro` |  | yes | yes |
 | `src/components/Prose.astro` |  | yes | yes |
 | `src/components/Section.astro` |  | yes | yes |
@@ -138,6 +148,7 @@ Written once by `new`, then owned by the site.
 | `src/data/site-settings.json` |  | yes | yes |
 | `src/data/tags/.gitkeep` | `use_keystatic`, `use_blog` | no | yes |
 | `src/data/whatsapp.json` | `use_whatsapp` | no | yes |
+| `src/data/widgets.json` | `use_keystatic`, `use_widgets` | no | yes |
 | `src/icons/.gitkeep` |  | yes | yes |
 | `src/layouts/Layout.astro` |  | yes | yes |
 | `src/layouts/LegalLayout.astro` |  | yes | yes |
@@ -161,6 +172,7 @@ Written once by `new`, then owned by the site.
 | `src/lib/whatsapp-link.ts` | `use_whatsapp` | no | yes |
 | `src/lib/whatsapp.test.ts` | `use_whatsapp` | no | yes |
 | `src/lib/whatsapp.ts` | `use_whatsapp` | no | yes |
+| `src/lib/widgets.ts` | `use_keystatic`, `use_widgets` | no | yes |
 | `src/pages/404.astro` |  | yes | yes |
 | `src/pages/admin-data/dashboard.json.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/pages/admin-data/photos.json.ts` | `use_keystatic`, `use_blog` | no | yes |

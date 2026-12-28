@@ -17,6 +17,8 @@ const variants: Record<string, Record<string, unknown>> = {
   'whatsapp, no keystatic, no analytics': { use_whatsapp: true, use_keystatic: false, use_analytics: false },
   blog: { use_blog: true },
   'blog, no keystatic': { use_blog: true, use_keystatic: false, language: 'id' },
+  widgets: { use_widgets: true },
+  'blog, widgets, whatsapp': { use_blog: true, use_widgets: true, use_whatsapp: true },
   'blog, intake': { use_blog: true, intake: 'new' },
   'id, zone route': { language: 'id', site_host: 'www.contoh.example.com', route_mode: 'zone_route' },
   'intake new': { intake: 'new' },

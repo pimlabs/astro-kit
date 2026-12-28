@@ -50,7 +50,7 @@ jobs:
           - name: intake-rebuild
             sets: "--set intake=rebuild --set legacy_url=https://www.example.com"
           - name: blog
-            sets: "--set use_blog=true"
+            sets: "--set use_blog=true --set use_widgets=true"
           - name: blog-no-admin
             sets: "--set use_blog=true --set use_keystatic=false --set use_analytics=false --set language=id"
     name: starter (${{ matrix.name }})
@@ -87,12 +87,18 @@ jobs:
           cp public/icon-512.png src/assets/images/posts/first/cover.png
           cp public/icon-192.png src/assets/images/posts/draft/cover.png
           echo '{"name":"News"}' > src/data/categories/news.json
-          printf -- '---\ntitle: First\nstatus: published\npublishDate: 2026-01-01\ncategory: news\ncover: posts/first/cover.png\n---\n## One\n\nText.\n' > src/content/posts/first.md
+          printf -- '---\ntitle: First\nstatus: published\npublishDate: 2026-01-01\ncategory: news\ncover: posts/first/cover.png\n---\n## One\n\nText.\n\n<Note title="C:\\\\new" text="Two > one" />\n\n<ReadAlso post="damaged" />\n' > src/content/posts/first.md
           printf -- '---\ntitle: Draft\nstatus: draft\npublishDate: 2026-01-01\ncover: posts/draft/cover.png\n---\n## One\n\nText.\n' > src/content/posts/draft.md
           # Half a photo, which must not stop the build.
           mkdir -p src/assets/images/posts/damaged
           head -c "$(($(stat -c %s public/icon-512.png) / 2))" public/icon-512.png > src/assets/images/posts/damaged/cover.png
           printf -- '---\ntitle: Damaged\nstatus: published\npublishDate: 2025-12-31\ncover: posts/damaged/cover.png\n---\n## One\n\nText.\n' > src/content/posts/damaged.md
+      - name: Put widgets beside the articles
+        if: matrix.name == 'blog'
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          jq '.footer += [{discriminant: "latest", value: {heading: "", limit: 5}}] | .sidebar = [{discriminant: "related", value: {heading: "Beside", limit: 5}}]' src/data/widgets.json > widgets.json
+          mv widgets.json src/data/widgets.json
       - name: Install, check, test and build the site
         working-directory: ${{ runner.temp }}/site
         run: |
@@ -107,7 +113,18 @@ jobs:
           test -f dist/blog/first/index.html
           test -f dist/blog/category/news/index.html
           test ! -e dist/blog/draft
+          # The blocks of the text became HTML.
+          grep -q 'role="note"' dist/blog/first/index.html
+          grep -qF 'C:\new' dist/blog/first/index.html
+          grep -q 'href="/blog/damaged/"' dist/blog/first/index.html
+          if grep -qE '<(Note|ReadAlso)' dist/blog/first/index.html; then echo "::error::a block is still a tag"; exit 1; fi
           bun run check:dist
+      - name: Check the widgets
+        if: matrix.name == 'blog'
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          grep -q 'aria-label="Beside"' dist/blog/first/index.html
+          grep -q 'aria-label="Latest articles"' dist/index.html
       # Anyone can open these files, so the draft is a number and nothing more.
       - name: Check what the admin reads
         if: matrix.name == 'blog'

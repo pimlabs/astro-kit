@@ -15,6 +15,9 @@ export default menuIconStyle(icons, {
   terms: 'scroll-text',
   siteSettings: 'settings',
   header: 'panel-top',
+[%- if use_widgets %]
+  widgets: 'layout-panel-top',
+[%- endif %]
 [%- if use_whatsapp %]
   whatsapp: 'message-circle',
 [%- endif %]

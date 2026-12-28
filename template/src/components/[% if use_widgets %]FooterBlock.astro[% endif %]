@@ -1,0 +1,34 @@
+---
+/** One block of the footer, as src/lib/widgets.ts filled it. */
+import { SITE_NAME } from '../lib/seo';
+import type { WidgetBlock } from '../lib/widgets';
+import ContactDetails from './ContactDetails.astro';
+
+type Props = WidgetBlock;
+
+const { kind, heading, text, links } = Astro.props;
+---
+
+{
+  kind === 'contact' ? (
+    <ContactDetails heading={heading} />
+  ) : links.length > 0 ? (
+    <nav aria-label={heading || SITE_NAME}>
+      {heading && <h2 class="mb-4 text-small text-muted">{heading}</h2>}
+      <ul class="flex flex-col gap-2 text-body">
+        {links.map((item) => (
+          <li>
+            <a href={item.href} class="focus-ring text-foreground">
+              {item.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  ) : (
+    <div>
+      {heading && <h2 class="text-small text-muted">{heading}</h2>}
+      {text && <p class:list={['whitespace-pre-line text-body', heading && 'mt-4']}>{text}</p>}
+    </div>
+  )
+}

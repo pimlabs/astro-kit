@@ -88,6 +88,9 @@ bun run deploy:dry        # wrangler deploy --dry-run
 [%- if use_blog %]
 | Blog: articles, categories | `src/content/posts/`, `src/data/categories/`[% if use_keystatic %], edited in the admin[% endif %]; pages read them through `src/lib/articles.ts`, never `getCollection()` |
 [%- endif %]
+[%- if use_widgets %]
+| Blocks in the footer[% if use_blog %] and beside an article[% endif %] | `src/data/widgets.json`, edited in the admin; `src/lib/widgets.ts` fills them |
+[%- endif %]
 | Default UI strings | `src/lib/ui.ts` |
 | Contact page's opening text, title and description; header button | `src/data/contact-page.json`, `src/data/header.json`[% if use_keystatic %], edited in the admin[% endif %] |
 | Organisation, contact, social links | `src/data/site-settings.json`[% if use_keystatic %], edited in the admin[% endif %] |

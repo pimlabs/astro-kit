@@ -157,6 +157,20 @@ form.
 - The admin lists the newest article first from a list of slugs in its bundle, which anyone can
   download. It names only articles that are on the site.
 
+- A ready-made block in the text (a note, a card to another article, an invitation) is one tag without
+  children in the Markdown, such as `<ReadAlso post="first-steps" />`. Markdown leaves it alone, and
+  `ArticleBody.astro` puts a component in its place, so the site needs no MDX. A new block goes into
+  `keystatic/sections.ts` and `src/components/ArticleSection.astro`. Before a block is taken away,
+  remove its tags from the articles, or the admin refuses to open them.
+
+### Widgets (`use_widgets`)
+
+Off by default: a small site changes its footer once, in code. On, `src/data/widgets.json` holds the
+blocks of the footer and, with a blog, the ones beside an article. `src/lib/widgets.ts` fills them and
+leaves out a block with nothing to show. The site name, the social links and the legal line are no
+blocks, because every page needs them. A site that puts the related articles beside the text no
+longer shows them under it.
+
 ### WhatsApp (`use_whatsapp`)
 
 `src/data/whatsapp.json` is the only place a number lives, and the kit seeds none.
@@ -434,7 +448,8 @@ they need is manual, and small by design:
 | `use_keystatic` | admin route, `src/kit/Keystatic*`, check script, rule | Add deps, the dev API integration, `keystatic.config.ts`, `keystatic/`, the `_redirects` lines |
 | `use_web3forms` | forms rule | Add the island, `forms.ts`, React, and the form block in `contact.astro` |
 | `use_whatsapp` | none, only the doctor check | Copy `src/data/whatsapp.json`, `src/lib/whatsapp*.ts` and `src/components/WhatsApp*.astro` from a scratch `astro-kit new --set use_whatsapp=true`, then the lines that name WhatsApp in Layout, `contact.astro`, `ui.ts`, `Button.astro` (`popovertarget`), the Keystatic config and the event catalogue |
-| `use_blog` | `src/kit/blog.ts`, `src/kit/unused-originals.mjs`; with the admin also `src/kit/admin-article.ts`, `admin-dashboard.ts`, `admin-article-list.ts`, `article-reader.ts`, `article-rows.ts`, `admin-panel.ts`, `photo-library.ts`, `admin-data.ts` and `article-order.mjs` | First bring `seo.ts`, `schema.ts`, `share-image.ts`, `Seo.astro`, `Breadcrumbs.astro` and the `crumbs` prop of Layout up to v0.13.0, as its entry in the CHANGELOG says: the blog reads `editableSeo`, `metaDescription` and `machineDate` from them. In a `share-image.ts` of v0.13.0, also add `layout: 'none'` to its `getImage()` call: the blog's `image.layout` reaches it, and `check-dist-assets.mjs` then fails on the extra files. Then copy `src/lib/articles.ts`, `src/pages/blog/`, `src/pages/admin-data/`, `src/components/ArticleCard.astro`, `Prose.astro` and `keystatic/groups/blog.ts` from a scratch `astro-kit new --set use_blog=true`, then the lines that name the blog in `content.config.ts`, `seo.ts`, `nav.ts`, `ui.ts`, `robots.txt.ts`, `astro.config.mjs`, the Keystatic config and its menu icons. Set `daily_rebuild` and add the `/blog/` line to `lastmod_routes` yourself: recorded answers do not change |
+| `use_blog` | `src/kit/blog.ts`, `src/kit/article-sections.ts`, `src/kit/unused-originals.mjs`; with the admin also `src/kit/admin-article.ts`, `admin-sections.ts`, `admin-dashboard.ts`, `admin-article-list.ts`, `article-reader.ts`, `article-rows.ts`, `admin-panel.ts`, `photo-library.ts`, `admin-data.ts` and `article-order.mjs` | First bring `seo.ts`, `schema.ts`, `share-image.ts`, `Seo.astro`, `Breadcrumbs.astro` and the `crumbs` prop of Layout up to v0.13.0, as its entry in the CHANGELOG says: the blog reads `editableSeo`, `metaDescription` and `machineDate` from them. In a `share-image.ts` of v0.13.0, also add `layout: 'none'` to its `getImage()` call: the blog's `image.layout` reaches it, and `check-dist-assets.mjs` then fails on the extra files. Then copy `src/lib/articles.ts`, `src/pages/blog/`, `src/pages/admin-data/`, `src/components/Article*.astro`, `ContactBox.astro`, `Prose.astro`, `keystatic/sections.ts` and `keystatic/groups/blog.ts` from a scratch `astro-kit new --set use_blog=true`, then the lines that name the blog in `content.config.ts`, `seo.ts`, `nav.ts`, `ui.ts`, `robots.txt.ts`, `astro.config.mjs`, the Keystatic config and its menu icons. Set `daily_rebuild` and add the `/blog/` line to `lastmod_routes` yourself: recorded answers do not change |
+| `use_widgets` | none | From a scratch `astro-kit new` with the same answers and `--set use_widgets=true`, copy `src/data/widgets.json`, `src/lib/widgets.ts`, `keystatic/groups/widgets.ts`, and `Footer.astro`, `FooterBlock.astro` and `ContactDetails.astro` from `src/components/`; with a blog also `ArticleSidebar.astro`, `ContactBox.astro` and the lines about `blocks` in `src/pages/blog/[slug].astro`. Add `latest` to `UI.blog` with a blog, then the lines that name the widgets in the Keystatic config and its menu icons |
 | `use_claude_cloud` | setup script, cloud guide | Add the `SessionStart` hook to `.claude/settings.json` |
 | `intake` | both gate scripts, `intake.md` rule, the CI steps in `deploy.yml` | Copy `spec/` (and `audit/` for a rebuild) from a scratch `astro-kit new --set intake=...`, add the `check:spec`, `check:parity` and `gate` scripts, see [INTAKE.md](INTAKE.md#9-turning-intake-on-later) |
 

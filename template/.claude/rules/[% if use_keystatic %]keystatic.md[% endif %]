@@ -206,6 +206,10 @@ their list. It hears what Keystatic reads in the browser of a signed-in editor, 
 drafts and today's changes without a public file. It needs `columns` on the collection, and
 reads the fields `status`, `publishDate`, `category` and `tags` by those names, in any order.
 
+A ready-made block in the text of an article is `articleSection()` in `keystatic/sections.ts` plus its
+markup in `src/components/ArticleSection.astro`. It has no children and saves
+only texts, each on one line of the tag: Markdown breaks the tag otherwise, with no error.
+
 An editor's mistake must not fail a deploy, so `src/lib/articles.ts` leaves out what
 it cannot show and warns in the build. Keep it that way when a field is added.
 
