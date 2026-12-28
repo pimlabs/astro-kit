@@ -13,9 +13,9 @@ import { fileURLToPath } from 'node:url';
  *   - a deleted article, read from git: to its category, or else the blog, 301
  *   - a deleted category, read from git: to the blog, 301
  *
- * The rules in public/_redirects win. Cloudflare applies a redirect also where a page
- * exists, so an address that has a page gets no rule, and no rule leads to a page that
- * is not there. Nothing here fails the build: an editor must not be able to stop a deploy.
+ * The rules in public/_redirects win, and an address that audit/url-map.md calls gone gets
+ * none. Cloudflare applies a redirect also where a page exists, so an address that has a
+ * page gets no rule, and no rule leads to a page that is not there. Nothing here fails the build: an editor must not be able to stop a deploy.
  */
 
 const POSTS = 'src/content/posts';
@@ -28,7 +28,9 @@ const MAX_RULES = 2000;
 const KEYSTATIC_CLOUD = /^(\d+\+)?keystatic-cloud\[bot\]@users\.noreply\.github\.com$/i;
 
 /** @typedef {{ from: string, to: string[], status: 301 | 302 }} Wanted `to`: the first one that leads to a page counts */
-/** @typedef {{ from: string, to: string, status: 301 | 302 }} Rule */
+/** @typedef {{ forms: string[], to: string, status: 301 | 302 }} Rule `forms`: the address with the slash and without it */
+
+const withSlash = (/** @type {string} */ path) => (path.endsWith('/') ? path : `${path}/`);
 
 /**
  * The rules to add, and what was left out with the reason.
@@ -39,13 +41,17 @@ const KEYSTATIC_CLOUD = /^(\d+\+)?keystatic-cloud\[bot\]@users\.noreply\.github\
  * @param {number} [max] exact rules that Cloudflare takes
  */
 export function chooseRules(existing, wanted, isBuilt, max = MAX_RULES) {
-  const lines = existing.split('\n').flatMap((line) => /^\s*(\/\S*)\s+\S/.exec(line)?.[1] ?? []);
-  const withSlash = (/** @type {string} */ path) => (path.endsWith('/') ? path : `${path}/`);
-  const exact = new Set(lines.filter((path) => !/[:*]/.test(path)).map(withSlash));
+  const lines = existing.split('\n').flatMap((line) => {
+    const [from = '', to = ''] = line.trim().split(/\s+/);
+    return from.startsWith('/') && to ? [{ from, to }] : [];
+  });
+  const isPattern = (/** @type {string} */ path) => /[:*]/.test(path);
+  // The first of two rules for one address counts.
+  const exact = new Map(lines.filter(({ from }) => !isPattern(from)).reverse().map(({ from, to }) => [from, to]));
   const patterns = lines
-    .filter((path) => /[:*]/.test(path))
-    .map((path) => new RegExp(`^${path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/:[A-Za-z]\w*/g, '[^/]+')}$`));
-  const isTaken = (/** @type {string} */ path) => exact.has(path) || patterns.some((pattern) => pattern.test(path) || pattern.test(path.slice(0, -1)));
+    .filter(({ from }) => isPattern(from))
+    .map(({ from }) => new RegExp(`^${from.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/:[A-Za-z]\w*/g, '[^/]+')}$`));
+  const isTaken = (/** @type {string} */ path) => exact.has(path) || patterns.some((pattern) => pattern.test(path));
 
   /** @type {Map<string, Wanted>} */
   const chosen = new Map();
@@ -53,36 +59,52 @@ export function chooseRules(existing, wanted, isBuilt, max = MAX_RULES) {
   const skipped = [];
   for (const rule of wanted) {
     if (chosen.has(rule.from) || isBuilt(rule.from)) continue;
-    if (isTaken(rule.from)) skipped.push(`${rule.from}: public/_redirects has a rule for it`);
+    // A rule that only adds the slash decides nothing about the page.
+    const bare = rule.from.slice(0, -1);
+    if (isTaken(rule.from) || (isTaken(bare) && exact.get(bare) !== rule.from)) skipped.push(`${rule.from}: public/_redirects has a rule for it`);
     else chosen.set(rule.from, rule);
   }
 
   /**
    * Where a visitor ends, so that one is sent on once. Temporary when any step is.
    *
-   * @param {Wanted} rule
+   * @param {string} at
    * @param {string[]} passed
    * @returns {{ to: string, status: 301 | 302 } | undefined}
    */
-  const follow = (rule, passed = []) => {
-    for (const to of rule.to) {
-      if (isBuilt(to) || exact.has(to)) return { to, status: rule.status };
-      const next = chosen.get(to);
-      const end = next && !passed.includes(to) ? follow(next, [...passed, rule.from]) : undefined;
-      if (end) return { to: end.to, status: rule.status === 302 ? 302 : end.status };
+  const follow = (at, passed) => {
+    if (passed.includes(at)) return undefined;
+    const on = [...passed, at];
+    // A rule in public/_redirects answers before a page does. It only must not lead back here.
+    const theirs = exact.get(at);
+    if (theirs !== undefined) {
+      const path = theirs.replace(/[?#].*$/, '');
+      const next = exact.has(path) ? path : withSlash(path);
+      const goesOn = exact.has(next) || chosen.has(next) || on.includes(next);
+      return !goesOn || follow(next, on) ? { to: at, status: 301 } : undefined;
+    }
+    if (isBuilt(at)) return { to: at, status: 301 };
+    const rule = chosen.get(at);
+    for (const to of rule?.to ?? []) {
+      const end = follow(to, on);
+      if (end) return { to: end.to, status: rule?.status === 302 ? 302 : end.status };
     }
     return undefined;
   };
 
   /** @type {Rule[]} */
   const rules = [];
-  // Each address is written with and without the slash.
-  const room = Math.floor((max - lines.length) / 2);
+  let room = max - lines.length;
   for (const rule of chosen.values()) {
-    const end = follow(rule);
-    if (!end || end.to === rule.from) skipped.push(`${rule.from}: ${rule.to[0]} is not on the site`);
-    else if (rules.length >= room) skipped.push(`${rule.from}: Cloudflare takes ${max} rules`);
-    else rules.push({ from: rule.from, ...end });
+    const end = follow(rule.from, []);
+    // Neither form is a file, so nothing adds the slash. A site may have that rule already.
+    const forms = [rule.from, rule.from.slice(0, -1)].filter((form) => !isTaken(form));
+    if (!end) skipped.push(`${rule.from}: ${rule.to[0]} does not lead to a page`);
+    else if (forms.length > room) skipped.push(`${rule.from}: Cloudflare takes ${max} rules`);
+    else {
+      rules.push({ forms, ...end });
+      room -= forms.length;
+    }
   }
   return { rules, skipped };
 }
@@ -95,45 +117,53 @@ export function chooseRules(existing, wanted, isBuilt, max = MAX_RULES) {
  */
 export function addRules(existing, rules) {
   if (rules.length === 0) return existing;
-  // Neither form is a file, so nothing adds the slash.
-  const lines = rules.flatMap(({ from, to, status }) => [`${from} ${to} ${status}`, `${from.slice(0, -1)} ${to} ${status}`]);
+  const lines = rules.flatMap(({ forms, to, status }) => forms.map((form) => `${form} ${to} ${status}`));
   const block = `# Moved, deleted and archived articles: src/kit/article-redirects.mjs\n${lines.join('\n')}\n`;
   const at = existing.search(/^[ \t]*\/\S*[:*]/m);
   if (at < 0) return `${existing.trimEnd()}\n\n${block}`.trimStart();
   return `${existing.slice(0, at)}${block}\n${existing.slice(at)}`;
 }
 
-/** @typedef {{ from: string, to?: string, sha: string }} Change a file that got another name, or none: deleted */
-
 /** The file of an article or a category, with a name that gets a page (SLUG in blog.ts). @param {string} file */
 const isEntry = (file) => /^[a-z0-9_-]+$/.test(basename(file, extname(file))) && [`${POSTS}.md`, `${CATEGORIES}.json`].includes(dirname(file) + extname(file));
 
 /**
- * The renames and deletions in the output of `git log --name-status`, newest first.
+ * @typedef {object} Commit
+ * @property {string} sha
+ * @property {boolean} isSave made in the admin
+ * @property {string[]} added
+ * @property {string[]} deleted
+ * @property {{ from: string, to: string }[]} renamed
+ */
+
+/**
+ * The output of `git log --name-status`, newest first.
  *
  * @param {string} log with %x1e%H%x1f%ae before each commit
- * @returns {Change[]}
+ * @returns {Commit[]}
  */
-export const readChanges = (log) =>
-  log.split('\x1e').slice(1).flatMap((commit) => {
-    const [head = '', ...lines] = commit.split('\n');
+export const readCommits = (log) =>
+  log.split('\x1e').slice(1).map((text) => {
+    const [head = '', ...lines] = text.split('\n');
     const [sha = '', author = ''] = head.split('\x1f');
-    /** @type {Change[]} */
-    const renamed = [];
-    /** @type {string[]} */
-    const added = [];
-    /** @type {string[]} */
-    const deleted = [];
+    /** @type {Commit} */
+    const commit = { sha, isSave: KEYSTATIC_CLOUD.test(author), added: [], deleted: [], renamed: [] };
+    const { added, deleted, renamed } = commit;
     for (const line of lines) {
       const [kind = '', from = '', to = ''] = line.split('\t');
       if (kind === 'A' && isEntry(from)) added.push(from);
-      else if (kind.startsWith('R') && isEntry(from) && dirname(from) === dirname(to) && isEntry(to)) renamed.push({ from, to, sha });
-      else if (/^[DR]/.test(kind) && isEntry(from)) deleted.push(from);
+      else if (kind.startsWith('R') && isEntry(from) && isEntry(to) && dirname(from) === dirname(to)) renamed.push({ from, to });
+      else if (kind.startsWith('R')) {
+        if (isEntry(from)) deleted.push(from);
+        if (isEntry(to)) added.push(to);
+      } else if (kind === 'D' && isEntry(from)) deleted.push(from);
     }
-    // A save in the admin is about one entry: a new slug, with a text so new that git sees two files.
-    const [only = '', next = ''] = [deleted[0], added[0]];
-    if (KEYSTATIC_CLOUD.test(author) && deleted.length === 1 && added.length === 1 && dirname(only) === dirname(next)) return [...renamed, { from: only, to: next, sha }];
-    return [...renamed, ...deleted.map((from) => ({ from, sha }))];
+    // A save is about one entry: a new slug, with a text so new that git sees two files.
+    const [from = '', to = ''] = [deleted[0], added[0]];
+    if (commit.isSave && deleted.length === 1 && added.length === 1 && dirname(from) === dirname(to)) {
+      return { ...commit, added: [], deleted: [], renamed: [...renamed, { from, to }] };
+    }
+    return commit;
   });
 
 /** @param {string} article @param {string} key */
@@ -186,18 +216,57 @@ export function wantedRules(root, blog = '/blog/') {
     return wasOnSite ? listsOf(article) : [];
   };
 
+  /** Small files look alike to git, so another category may pass for a new name of this one. @param {string} sha @param {string} from @param {string} to */
+  const isSameCategory = (sha, from, to) => {
+    const name = (/** @type {string} */ version) => /"name":\s*("(?:[^"\\]|\\.)*")/.exec(git('show', version))?.[1];
+    return name(`${sha}^:${from}`) === name(`${sha}:${to}`);
+  };
+
   const log = git('log', '--topo-order', '--diff-filter=ARD', '-M', '--name-status', '--format=%x1e%H%x1f%ae', '--', POSTS, CATEGORIES);
-  /** What became of the file that had this name, at the point in the history that the loop has reached. @type {Map<string, string[]>} */
+  // The loop goes back in time. What became of the file that had a name at that point:
+  /** @type {Map<string, string[]>} */
   const fate = new Map();
+  // And the names that a file got later, with the commit when it was a new file. Empty: from another name.
+  /** @type {Map<string, string>} */
+  const later = new Map();
   /** @type {Wanted[]} */
   const moved = [];
-  for (const { from, to, sha } of readChanges(log)) {
-    const end = to ? (fate.get(to) ?? [address(to)]) : afterDeletion(from, sha);
-    // Of two files that had one name, the later one counts: chooseRules() takes the first rule.
-    if (end.length > 0 && end[0] !== address(from)) moved.push({ from: address(from), to: end, status: 301 });
-    fate.set(from, end);
+  for (const { sha, isSave, added, deleted, renamed } of readCommits(log)) {
+    /** @type {[string, string[]][]} */
+    const ends = [];
+    for (const { from, to } of renamed) {
+      if (!isSave && dirname(from) === CATEGORIES && !isSameCategory(sha, from, to)) {
+        ends.push([from, afterDeletion(from, sha)]);
+        continue;
+      }
+      const after = fate.get(to) ?? [address(to)];
+      // The newest name may wait for an approver, and then the page still has this one.
+      const known = later.has(to) || after.length === 0 ? after : [...new Set([...after, address(to)])];
+      // Set to Draft, renamed, and deleted after that.
+      ends.push([from, known.length > 0 ? known : afterDeletion(from, sha)]);
+    }
+    for (const file of deleted) {
+      const back = later.get(file);
+      const isBack = !!back && git('rev-parse', `${sha}^:${file}`) === git('rev-parse', `${back}:${file}`);
+      if (isBack) later.delete(file);
+      ends.push([file, isBack ? (fate.get(file) ?? [address(file)]) : afterDeletion(file, sha)]);
+    }
+    // All of a commit happens at once, so only now.
+    for (const [file, end] of ends) {
+      // Of two files that had one name, the later one counts: chooseRules() takes the first rule.
+      if (end.length > 0 && end[0] !== address(file)) moved.push({ from: address(file), to: end, status: 301 });
+      fate.set(file, end);
+    }
+    for (const { to } of renamed) later.set(to, '');
+    for (const file of added) later.set(file, sha);
   }
-  return [...archived, ...moved];
+
+  // What the URL map of a rebuilt site gives up on purpose.
+  const urlMap = join(root, 'audit/url-map.md');
+  const gone = new Set(
+    [...(existsSync(urlMap) ? readFileSync(urlMap, 'utf8') : '').matchAll(/^\s*\|\s*`?(\/[^`|\s]*)`?\s*\|[^|]*\|\s*`?gone`?\s*\|/gm)].map(([, path = '']) => withSlash(path))
+  );
+  return [...archived, ...moved].filter(({ from }) => !gone.has(from));
 }
 
 /**

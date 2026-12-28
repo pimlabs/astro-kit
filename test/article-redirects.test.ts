@@ -41,7 +41,7 @@ const built = (...pages: string[]) => (path: string) => pages.includes(path);
 const PAGES = ['/blog/', '/blog/category/news/'];
 /** `<old address>` to `<new address> <status>`, with these articles on the site as well. */
 const rulesFor = (...pages: string[]) =>
-  Object.fromEntries(chooseRules('', wantedRules(root), built(...PAGES, ...pages)).rules.map((rule: { from: string; to: string; status: number }) => [rule.from, `${rule.to} ${rule.status}`]));
+  Object.fromEntries(chooseRules('', wantedRules(root), built(...PAGES, ...pages)).rules.map((rule: { forms: string[]; to: string; status: number }) => [rule.forms[0], `${rule.to} ${rule.status}`]));
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'redirects-'));
@@ -140,6 +140,71 @@ describe('an article', () => {
     holdUnapproved(root);
     expect(rulesFor('/blog/live/')).toEqual({});
   });
+
+  test('held back under its second slug is still found under its first', () => {
+    write('keystatic/approvers.json', '{ "approvers": ["approver@example.com"] }');
+    post('v1');
+    save();
+    move('v1', 'v2');
+    save();
+    move('v2', 'v3');
+    edit();
+    holdUnapproved(root);
+    expect(rulesFor('/blog/v2/')).toEqual({ '/blog/v1/': '/blog/v2/ 301' });
+    expect(rulesFor('/blog/v3/')).toEqual({ '/blog/v1/': '/blog/v3/ 301', '/blog/v2/': '/blog/v3/ 301' });
+  });
+
+  test('does not lead to another one that took its second slug', () => {
+    post('v1');
+    save();
+    move('v1', 'v2');
+    edit();
+    move('v2', 'v3');
+    edit();
+    post('v3', 'draft', 'news', 'v1');
+    post('v2', 'published', 'news', 'other');
+    save();
+    expect(rulesFor('/blog/v2/')).toEqual({});
+  });
+
+  test.each([true, false])('set to Draft, renamed and deleted leads to its category; separate saves: %p', (isSeparate) => {
+    post('a');
+    save();
+    post('a', 'draft');
+    if (isSeparate) edit();
+    move('a', 'b');
+    edit();
+    remove(`${POSTS}/b.md`);
+    edit();
+    expect(rulesFor()).toEqual({ '/blog/a/': '/blog/category/news/ 301' });
+  });
+
+  test('whose deletion was taken back was never deleted, and one written anew under its address was', () => {
+    post('x');
+    save();
+    move('x', 'a');
+    edit();
+    remove(`${POSTS}/a.md`);
+    edit();
+    git('revert', '--no-edit', 'HEAD');
+    expect(rulesFor('/blog/a/')).toEqual({ '/blog/x/': '/blog/a/ 301' });
+    remove(`${POSTS}/a.md`);
+    edit();
+    post('a', 'published', 'news', 'something else');
+    save();
+    expect(rulesFor('/blog/a/')).toEqual({ '/blog/x/': '/blog/category/news/ 301' });
+  });
+
+  test('that the URL map calls gone stays gone', () => {
+    post('dropped');
+    post('kept');
+    save();
+    remove(`${POSTS}/dropped.md`);
+    remove(`${POSTS}/kept.md`);
+    save();
+    write('audit/url-map.md', '| `/blog/dropped` | 200 | gone |  | 7 | 2026-01-01 |\n| `/blog/kept/` | 200 | keep | `/blog/kept/` |  | 2026-01-01 |\n');
+    expect(rulesFor()).toEqual({ '/blog/kept/': '/blog/category/news/ 301' });
+  });
 });
 
 test('a category that moved or was deleted takes its articles along', () => {
@@ -163,6 +228,21 @@ test('a category that moved or was deleted takes its articles along', () => {
   });
 });
 
+test('another category is not a new name of a deleted one, except in one save of the admin', () => {
+  const category = (name: string) => `${JSON.stringify({ name, intro: '', seoTitle: '', seoDescription: '' }, null, 2)}\n`;
+  for (const commit of [save, edit]) {
+    write(`${CATEGORIES}/events.json`, category('Events'));
+    save();
+    remove(`${CATEGORIES}/events.json`);
+    write(`${CATEGORIES}/recipes.json`, category('Recipes'));
+    commit();
+    expect(git('log', '-1', '-M', '--format=', '--name-status')).toMatch(/^R/);
+    expect(rulesFor('/blog/category/recipes/')).toEqual({ '/blog/category/events/': commit === edit ? '/blog/category/recipes/ 301' : '/blog/ 301' });
+    remove(`${CATEGORIES}/recipes.json`);
+    save();
+  }
+});
+
 test('another address of the blog, and a folder without git', () => {
   post('a', 'archived');
   expect(wantedRules(root, '/stories/')).toEqual([{ from: '/stories/a/', to: ['/stories/category/news/', '/stories/'], status: 302 }]);
@@ -181,15 +261,25 @@ describe('which rules reach Cloudflare', () => {
     expect(skipped).toHaveLength(5);
   });
 
+  test('never one that a rule of public/_redirects leads back', () => {
+    const { rules } = chooseRules('/a/ /b/ 301\n/c /b 301\n/c/ /elsewhere/ 301\n', [rule('/b/', '/a/'), rule('/d/', '/c/')], built('/a/'));
+    expect(rules).toEqual([{ forms: ['/d/', '/d'], to: '/c/', status: 301 }]);
+  });
+
+  test('beside the rule that adds the slash, which a rebuilt site may have', () => {
+    const { rules } = chooseRules('/a /a/ 301\n/new /new/ 301\n', [rule('/a/', '/new/')], built('/new/'));
+    expect(rules).toEqual([{ forms: ['/a/'], to: '/new/', status: 301 }]);
+  });
+
   test('no more than Cloudflare takes, and the first ones stay', () => {
     const wanted = ['/a/', '/b/', '/c/'].map((from) => rule(from, '/new/'));
     const { rules, skipped } = chooseRules('/x/ /new/ 301\n', wanted, built('/new/'), 5);
-    expect(rules.map(({ from }: { from: string }) => from)).toEqual(['/a/', '/b/']);
+    expect(rules.map(({ forms }: { forms: string[] }) => forms[0])).toEqual(['/a/', '/b/']);
     expect(skipped).toEqual(['/c/: Cloudflare takes 5 rules']);
   });
 
   test('both forms of an address, above the pattern rules of the admin', () => {
-    const lines = addRules(text('public/_redirects'), [{ from: '/blog/a/', to: '/blog/', status: 301 }]).split('\n').filter((line: string) => line.startsWith('/'));
+    const lines = addRules(text('public/_redirects'), [{ forms: ['/blog/a/', '/blog/a'], to: '/blog/', status: 301 }]).split('\n').filter((line: string) => line.startsWith('/'));
     expect(lines.map((line: string) => line.split(/\s+/).join(' '))).toEqual(['/blog/a/ /blog/ 301', '/blog/a /blog/ 301', '/keystatic/:section /keystatic/ 200', '/keystatic/:section/* /keystatic/ 200']);
     expect(addRules('/x /y 301\n', [])).toBe('/x /y 301\n');
   });

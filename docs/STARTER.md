@@ -154,8 +154,11 @@ form.
   because it may come back; the others are 301. Changed slugs and deletions come from git, so the
   build needs the full history, which `deploy.yml` fetches. On a rebuilt site `check-parity.mjs`
   accepts such an address as `moved`.
-  - A rule in `public/_redirects` wins, and an address that has a page gets no rule. What is left
-    out stands in the build log as a warning.
+  - A rule in `public/_redirects` wins, an address that `audit/url-map.md` calls `gone` stays gone, and an
+    address that has a page gets no rule. What is left out for another reason stands in the build log as a warning.
+  - With `use_approval`, the older addresses lead to the slug that is on the site while a new one waits.
+  - Outside the admin, a category counts as renamed only when its name stayed the same: small files look
+    alike to git. Otherwise it was deleted, and its address leads to the blog.
   - An article set back to Draft gets none: its address answers 404 until it is published, renamed or deleted.
   - Not covered: the later pages of a list (`/blog/page/3/`), and a slug changed outside the admin together
     with most of the text, which git sees as a deletion.

@@ -211,6 +211,9 @@ function main() {
     // URL is not lost when a visitor still ends at a page. A rule that is in public/_redirects too is a developer's,
     // and retiring a page there takes a decision in the map.
     const shipped = has('dist/_redirects') ? parseRedirects(read('dist/_redirects')) : [];
+    // Only reported: these rules follow from what an editor did, who must not be able to stop a deploy.
+    const revived = rows.filter((r) => r.action === 'gone' && !served.includes(r.legacy) && [r.legacy, otherForm(r.legacy)].some((p) => p && shipped.some((s) => s.re.test(p)))).map((r) => r.legacy);
+    if (revived.length) add('REPORT', 'gone-redirected', `Paths marked gone that the build redirects: ${many(revived)}.`, 'Leave the address out of the rules the build adds, or change the row to redirect with a decision.');
     const bare = (host) => host.toLowerCase().replace(/^www\./, '');
     const hostOf = (url) => (URL.canParse(url) ? bare(new URL(url).host) : null);
     const canonical = has('dist/index.html') ? tagsOf(read('dist/index.html'), 'link').find((l) => /^canonical$/i.test(l.rel ?? ''))?.href : '';

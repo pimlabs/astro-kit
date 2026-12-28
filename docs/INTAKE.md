@@ -355,6 +355,7 @@ blank lines skipped, fields `source destination [status]`, status defaulting to
 | `redirect-rule` | PARITY | a `redirect` row with no exact rule from `legacy` to `target` with status 301; for a page path, the other slash form is required too |
 | `shadowed` (dist) | STRUCTURE | a `_redirects` source that is also a built page: a Workers redirect rule shadows the static asset at that path, so the page never serves |
 | `gone-served` (dist) | STRUCTURE | a `gone` path that is built or redirected |
+| `gone-redirected` (dist) | REPORT | a `gone` path that only the build redirects, in `dist/_redirects` |
 | `keep-built` (dist) | PARITY | a `keep` row whose `target` is not in `dist/` (`<target>index.html` for a page, the file itself otherwise), and that the build does not redirect to a page. That takes an exact 3xx rule in `dist/_redirects` that is not in `public/_redirects`: retiring a page there is a developer's change and takes a decision in the map. The rules are followed to their end, which must be a built page; a loop, a pattern rule or a rewrite on the way fails. The other slash form must end at a page too. The host of the audited site and the canonical host of the new home page, with or without `www.`, count as this site. A page of another site is accepted and not checked |
 | `target-built` (dist) | PARITY | a `redirect` row whose `target` is not in `dist/`, with the same exception |
 | `moved` (dist) | REPORT | a mapped target that is not built, but that the build redirects, by the rules of `keep-built`, with where it ends |

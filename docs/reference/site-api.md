@@ -68,7 +68,7 @@ Internal, and may change in any release: `HeldArticle`, `parseApprovers`, `saved
 |---|---|---|
 | `articleRedirects` | `function articleRedirects(blog = '/blog/')` | An Astro integration that adds to `dist/_redirects` a rule from the old address of each article or category that was renamed, deleted or archived. Its argument is the address of the blog, when it is not `/blog/`. |
 
-Internal, and may change in any release: `chooseRules`, `addRules`, `readChanges`, `wantedRules`.
+Internal, and may change in any release: `chooseRules`, `addRules`, `readCommits`, `wantedRules`.
 
 ### `src/kit/article-sections.ts`
 
@@ -317,7 +317,7 @@ These are starter files: the site owns them and may change them, but the managed
 | File | Read by | Keep |
 |---|---|---|
 | `.env.example` | `scripts/claude-cloud-setup.sh`, `scripts/doctor.mjs` | One `NAME=` line per variable. `doctor` checks that `deploy.yml` passes each; the cloud setup copies it to `.env`. |
-| `audit/url-map.md` | `scripts/check-parity.mjs`, `scripts/doctor.mjs` | One row per legacy path. Format: [intake-formats.md](../intake-formats.md#auditurl-mapmd). |
+| `audit/url-map.md` | `scripts/check-parity.mjs`, `scripts/doctor.mjs`, `src/kit/article-redirects.mjs` | One row per legacy path. Format: [intake-formats.md](../intake-formats.md#auditurl-mapmd). |
 | `docs/decisions.md` | `scripts/check-parity.mjs`, `scripts/doctor.mjs` | A table whose rows start `\| <number> \| question \| status \| answer \|`. `url-map.md` cites the numbers, and an answered row can waive a lost head tag. Format: [intake-formats.md](../intake-formats.md#docsdecisionsmd). |
 | `keystatic.config.ts` | `scripts/check-spec.mjs`, `scripts/check-admin.mjs`, `scripts/check-keystatic-data.mjs`, `src/kit/KeystaticApp.ts`, `src/kit/keystatic-api.ts`, `src/pages/keystatic/[...params].astro` | Default-exports the Keystatic config. The admin route, the dev API and the data check import it. |
 | `keystatic/approvers.json` | `src/kit/approval.ts` | `{ "approvers": [] }` with the e-mail addresses of the approvers. Without the file, or with an empty list, `approval.ts` holds back nothing. |
