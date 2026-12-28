@@ -69,7 +69,7 @@ Internal, and may change in any release: `HeldArticle`, `parseApprovers`, `saved
 | `ArticleSection` | `interface ArticleSection { name: string; props: Record<string, string>; }` | Type of one ready-made block in the text of an article: the name of its tag and its attributes. |
 | `splitSections` | `function splitSections(html: string): (string \| ArticleSection)[]` | The rendered HTML of an article, cut at its blocks. The page puts a component in the place of each. |
 
-Internal, and may change in any release: `toOneLine`, `fromOneLine`.
+Internal, and may change in any release: `toOneLine`, `fromOneLine`, `onOneLine`.
 
 ### `src/kit/blog.ts`
 
@@ -138,8 +138,7 @@ Internal, and may change in any release: `matches`, `extensionFor`, `dashboardDa
 
 | Export | Declaration | Use |
 |---|---|---|
-| `paragraphs` | `const paragraphs = (field: Text): Text => ({ ...field, parse: (value, extra) => field.parse(typeof value === 'string' ? fromOneLine(value) : value, extra), serialize: (value) => { const saved = field.serialize(value)` | Around a `fields.text` with several lines inside such a block, because an empty line would end the block in Markdown. |
-| `articleSection` | `function articleSection<Schema extends Record<string, ComponentSchema>>({ icon, preview, ...config }: SectionConfig<Schema>)` | A ready-made block for the text of an article, for `components` of a `fields.mdx` body: its fields, its icon, and what the editor sees in the text. |
+| `articleSection` | `function articleSection<Schema extends Record<string, ComponentSchema>>({ icon, preview, schema, ...config }: SectionConfig<Schema>)` | A ready-made block for the text of an article, for `components` of a `fields.mdx` body: its fields, its icon, and what the editor sees in the text. |
 
 ### `src/kit/article-order.mjs`
 

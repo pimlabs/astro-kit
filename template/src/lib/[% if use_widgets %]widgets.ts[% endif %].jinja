@@ -2,8 +2,9 @@
  * The blocks an editor arranges in the footer[% if use_blog %] and beside an article[% endif %] (src/data/widgets.json, the
  * menu Widgets of the admin). `discriminant` is the word Keystatic uses for the kind of a block.
  *
- * A block with nothing to show is left out, and so is a kind this file does not know: an old one
- * in the data never stops a build. A new kind goes here, in keystatic/groups/widgets.ts and in
+ * A block with nothing to show is left out, and so is a kind this file does not know. But an old
+ * kind in the data fails check-keystatic-data.mjs, and with it a deploy, because the admin can no
+ * longer open the file. A new kind goes here, in keystatic/groups/widgets.ts and in
  * the component that prints it.
  */
 import { z } from 'astro/zod';
