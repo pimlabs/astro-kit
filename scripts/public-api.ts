@@ -354,7 +354,7 @@ export const INTERNAL_MODULES: Record<string, string> = {
 
 /** Exports of a public module that no starter file has ever imported: they serve managed files and the kit's tests. */
 export const INTERNAL_EXPORTS: Record<string, string[]> = {
-  'src/kit/article-redirects.mjs': ['chooseRules', 'addRules', 'readCommits', 'wantedRules'],
+  'src/kit/article-redirects.mjs': ['chooseRules', 'addRules', 'readVersion', 'wantedRules'],
   'src/kit/approval.ts': ['HeldArticle', 'parseApprovers', 'savedBy', 'holdUnapproved', 'isWanted'],
   'src/kit/admin-bulk-edit.ts': ['BulkTexts', 'BulkBarProps'],
   'scripts/sitemap-lastmod.mjs': ['contentFileForRoute'],

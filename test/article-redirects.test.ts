@@ -113,7 +113,8 @@ describe('an article', () => {
     post('b', 'archived', 'news', 'a');
     edit();
     expect(rulesFor()).toEqual({ '/blog/a/': '/blog/category/news/ 302', '/blog/b/': '/blog/category/news/ 302' });
-    // Published again.
+    post('b');
+    edit();
     expect(rulesFor('/blog/b/')).toEqual({ '/blog/a/': '/blog/b/ 301' });
   });
 
@@ -150,7 +151,9 @@ describe('an article', () => {
     move('v2', 'v3');
     edit();
     holdUnapproved(root);
-    expect(rulesFor('/blog/v2/')).toEqual({ '/blog/v1/': '/blog/v2/ 301' });
+    expect(rulesFor('/blog/v2/')).toEqual({ '/blog/v1/': '/blog/v2/ 302' });
+    git('add', '-A');
+    git('reset', '-q', '--hard');
     expect(rulesFor('/blog/v3/')).toEqual({ '/blog/v1/': '/blog/v3/ 301', '/blog/v2/': '/blog/v3/ 301' });
   });
 
@@ -195,6 +198,88 @@ describe('an article', () => {
     expect(rulesFor('/blog/a/')).toEqual({ '/blog/x/': '/blog/category/news/ 301' });
   });
 
+  test('that a merge brought and an editor deleted before it leads to its category', () => {
+    post('other');
+    save();
+    git('branch', 'work');
+    post('y');
+    edit();
+    remove(`${POSTS}/y.md`);
+    edit();
+    git('switch', '-q', 'work');
+    post('other', 'published', 'news', 'changed');
+    save();
+    git('switch', '-q', 'main');
+    git('merge', '-q', '--no-edit', 'work');
+    expect(rulesFor('/blog/other/')).toEqual({ '/blog/y/': '/blog/category/news/ 301' });
+  });
+
+  test('back under its first slug, but held back, leads from there to the second one for the time being', () => {
+    write('keystatic/approvers.json', '{ "approvers": ["approver@example.com"] }');
+    post('x');
+    save();
+    move('x', 'y');
+    save();
+    move('y', 'x');
+    edit();
+    holdUnapproved(root);
+    expect(rulesFor('/blog/y/')).toEqual({ '/blog/x/': '/blog/y/ 302' });
+  });
+
+  test.each(['draft', 'archived'])('keeps its old address from a new one that was never published: %s', (status) => {
+    post('a');
+    save();
+    move('a', 'c');
+    edit();
+    write(`${POSTS}/a.md`, `---\ntitle: Another\nstatus: ${status}\ncategory: news\n---\n`);
+    edit();
+    expect(rulesFor('/blog/c/')['/blog/a/']).toBe('/blog/c/ 302');
+    move('a', 'b');
+    edit();
+    expect(rulesFor('/blog/c/')['/blog/a/']).toBe('/blog/c/ 301');
+    write(`${POSTS}/b.md`, '---\ntitle: Another\nstatus: published\ncategory: news\n---\n');
+    edit();
+    expect(rulesFor('/blog/b/', '/blog/c/')).toEqual({ '/blog/a/': '/blog/c/ 301' });
+  });
+
+  test('keeps its old address from a new one that was never approved', () => {
+    write('keystatic/approvers.json', '{ "approvers": ["approver@example.com"] }');
+    post('a');
+    save();
+    move('a', 'c');
+    save();
+    post('a', 'published', 'news', 'another');
+    edit();
+    holdUnapproved(root);
+    expect(rulesFor('/blog/c/')).toEqual({ '/blog/a/': '/blog/c/ 302' });
+  });
+
+  test('that is a draft now does not lead on to another one that had its new slug before', () => {
+    post('c');
+    save();
+    move('c', 'b');
+    edit();
+    post('d', 'published', 'news', 'other');
+    save();
+    post('d', 'draft', 'news', 'other');
+    move('d', 'c');
+    edit();
+    expect(rulesFor('/blog/b/')).toEqual({ '/blog/c/': '/blog/b/ 302' });
+  });
+
+  test('that a developer replaced by one that looks alike was deleted, and one with the same title moved', () => {
+    const event = (slug: string, title: string, more = '') => write(`${POSTS}/${slug}.md`, `---\ntitle: ${title}\nstatus: published\ncategory: news\n---\n${'The same words. '.repeat(60)}${more}\n`);
+    event('event-2025', 'Event 2025');
+    event('one', '>-\n  A title that\n  goes on');
+    save();
+    remove(`${POSTS}/event-2025.md`);
+    event('event-2026', 'Event 2026');
+    remove(`${POSTS}/one.md`);
+    event('two', '>-\n  A title that\n  goes on', 'More.');
+    save();
+    expect(rulesFor('/blog/event-2026/', '/blog/two/')).toEqual({ '/blog/event-2025/': '/blog/category/news/ 301', '/blog/one/': '/blog/two/ 301' });
+  });
+
   test('that the URL map calls gone stays gone', () => {
     post('dropped');
     post('kept');
@@ -226,6 +311,18 @@ test('a category that moved or was deleted takes its articles along', () => {
     '/blog/category/old/': '/blog/ 301',
     '/blog/two/': '/blog/ 301',
   });
+});
+
+test('a category needs no approval, so an editor can rename it twice and delete it', () => {
+  write('keystatic/approvers.json', '{ "approvers": ["approver@example.com"] }');
+  const move = (from: string, to: string) => renameSync(join(root, `${CATEGORIES}/${from}.json`), join(root, `${CATEGORIES}/${to}.json`));
+  write(`${CATEGORIES}/x.json`, '{ "name": "X" }');
+  edit();
+  for (const [from, to] of [['x', 'y'], ['y', 'z']] as const) (move(from, to), edit());
+  expect(rulesFor('/blog/category/z/')).toEqual({ '/blog/category/x/': '/blog/category/z/ 301', '/blog/category/y/': '/blog/category/z/ 301' });
+  remove(`${CATEGORIES}/z.json`);
+  edit();
+  expect(Object.keys(rulesFor())).toHaveLength(3);
 });
 
 test('another category is not a new name of a deleted one, except in one save of the admin', () => {

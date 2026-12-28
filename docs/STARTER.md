@@ -156,12 +156,17 @@ form.
   accepts such an address as `moved`.
   - A rule in `public/_redirects` wins, an address that `audit/url-map.md` calls `gone` stays gone, and an
     address that has a page gets no rule. What is left out for another reason stands in the build log as a warning.
-  - With `use_approval`, the older addresses lead to the slug that is on the site while a new one waits.
-  - Outside the admin, a category counts as renamed only when its name stayed the same: small files look
-    alike to git. Otherwise it was deleted, and its address leads to the blog.
-  - An article set back to Draft gets none: its address answers 404 until it is published, renamed or deleted.
+  - With `use_approval`, the older addresses lead to the slug that is on the site while a new one waits,
+    with a 302. An article that was never approved takes no address from another one.
+  - Outside the admin, an article or a category counts as renamed only when its text or its title stayed
+    the same. A developer who replaces `event-2025.md` with a similar `event-2026.md` has deleted one and
+    added another, although `git log` shows a rename. In the admin, one save is always one article.
+  - When several articles had one address, the last one that was on the site there decides. After a
+    `git pull` that was pushed to `main`, git no longer tells for sure which one that was.
+  - An article set back to Draft gets none: its addresses answer 404 until it is published or deleted, and the
+    build log names them.
   - Not covered: the later pages of a list (`/blog/page/3/`), and a slug changed outside the admin together
-    with most of the text, which git sees as a deletion.
+    with the title. That is a deletion, so write the rule in `public/_redirects`.
   - `astro dev` and `bun run preview` do not read the rules. `bun run preview:worker` does.
 - The admin lists the newest article first from a list of slugs in its bundle, which anyone can
   download. It names only articles that are on the site.
