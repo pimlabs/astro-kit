@@ -188,7 +188,7 @@ or to Draft when there is none. Only the checkout of that run changes, and an ed
 - There is no status for it: an editor chooses Published, and the article waits.
 - The button in the form decides nothing. It stores a time, because Keystatic saves only what changed. Who made the commit decides.
 - An old save is judged by the list of its own time, so a new list takes nothing off the site. Emptying the list releases all that waits, for good.
-- An article that an editor took down and published again exactly as it was approved needs no second approval.
+- An article that an editor took down and published again exactly as it was approved needs no second approval. Changed in any way, also by Keystatic, which rewrites an imported file at its first save, its approved version is on the site until an approver saves it. What an approver took down stays down.
 - A commit that is not by Keystatic Cloud counts as approved, and so does a merged pull request with everything in it. That needs a merge commit: a squash or rebase may keep the bot as author, and is then held.
 - So does the merge that `git pull` makes when a developer has commits of their own: pushed to `main`, it approves all that waits, and nothing says so. Developers use `git pull --rebase`, or only pull requests.
 - Not covered: a deleted article, Draft and Archived (they only take something down), and everything that is not an article. It stops a mistake, not somebody with technical knowledge who wants past it.
