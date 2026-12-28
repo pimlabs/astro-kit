@@ -226,7 +226,7 @@ const Calendar = ({ articles, base, month, day: now, texts, onMonth }: CalendarP
 };
 
 const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
-  const articles = useSyncExternalStore(onArticles, () => knownArticles(base));
+  const articles = useSyncExternalStore(onArticles, knownArticles);
   const words = useSearch();
   const [view, setView] = useState(fromAddress);
   const [site, setSite] = useState<Partial<DashboardData>>({});

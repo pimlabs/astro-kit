@@ -150,8 +150,7 @@ test('the filters and the search narrow the list together', () => {
 });
 
 /** Reads entries as the list of Keystatic does: names, then every field in the order of the schema. */
-async function visit(order: string[], entries: Record<string, Record<string, unknown> | null>, base = '/keystatic/collection/posts') {
-  Object.assign(globalThis, { window: { location: { pathname: base } } });
+async function visit(order: string[], entries: Record<string, Record<string, unknown> | null>) {
   const parse = (value: unknown) => value ?? null;
   const parseWithSlug = (value: unknown) => {
     if (!value) throw new Error('required');
@@ -173,8 +172,7 @@ async function visit(order: string[], entries: Record<string, Record<string, unk
     }
   }
   await Promise.resolve();
-  Reflect.deleteProperty(globalThis, 'window');
-  return reader.articles(base);
+  return reader.articles();
 }
 
 test('the list knows the fields of each article, whatever their order in the schema', async () => {
@@ -208,14 +206,6 @@ test('an article that Keystatic refuses is in the list, and leaves the others as
     ...['unknown-key', 'no-yaml'].map((slug) => row(slug, { title: '', status: null, publishDate: null, isUnreadable: true })),
   ]);
   expect(rows.map((article: object) => list.stateOf(article, '2026-03-02'))).toEqual(['draft', 'incomplete', 'incomplete', 'unreadable', 'unreadable']);
-});
-
-test('the articles of one branch are not shown on another', async () => {
-  const spring = '/keystatic/branch/spring/collection/posts';
-  expect(await visit(['title'], { a: { title: 'A' } }, spring)).toHaveLength(1);
-  expect(reader.articles('/keystatic/collection/posts')).toEqual([]);
-  expect(await visit(['title'], { a: { title: 'A' }, b: { title: 'B' } })).toHaveLength(2);
-  expect(reader.articles(spring)).toEqual([]);
 });
 
 test('the numbers of the dashboard are read again for each screen', async () => {
