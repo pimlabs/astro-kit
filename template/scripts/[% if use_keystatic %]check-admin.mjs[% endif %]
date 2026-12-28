@@ -134,20 +134,27 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 async function lookAtList(page, name, { shows, place }, problems) {
   if (!(await place('articleTable')) || !(await place('listSearch'))) return;
   if (!(await shows('.admin-filter-bar'))) return void problems.push('the filters of the list never came');
-  const entries = await reader.collections[name].all();
-  // The entry with the most to compare.
+  const slugs = await reader.collections[name].list();
+  const entries = await Promise.all(slugs.map(async (slug) => ({ slug, entry: await reader.collections[name].read(slug).catch(() => null) })));
+  const inList = async (slug) => {
+    await page.locator(PLACES.listSearch.selector).first().fill(slug);
+    const row = page.locator('tr[data-article]').filter({ has: page.locator(`a[href$="/item/${encodeURIComponent(slug)}"]`) });
+    if (await row.waitFor({ timeout: 10_000 }).then(() => true, () => false)) return JSON.parse(await row.getAttribute('data-article'));
+    problems.push(`the search in the list does not find "${slug}"`);
+  };
+  // The entry with the most to compare, and every one that Keystatic refuses.
   const filled = ({ entry }) => ['status', 'publishDate', 'category', 'tags'].filter((key) => entry[key]?.length > 0).length;
-  const { slug, entry } = entries.toSorted((a, b) => filled(b) - filled(a))[0];
-  await page.locator(PLACES.listSearch.selector).first().fill(slug);
-  const row = page.locator('tr[data-article]').filter({ has: page.locator(`a[href$="/item/${encodeURIComponent(slug)}"]`) });
-  if (!(await row.waitFor({ timeout: 10_000 }).then(() => true, () => false))) return void problems.push(`the search in the list does not find "${slug}"`);
-  const known = JSON.parse(await row.getAttribute('data-article'));
-  for (const key of ['status', 'publishDate', 'category', 'tags']) {
-    if (!(key in entry) || !entry[key]?.length) continue;
-    if (JSON.stringify(known[key]) !== JSON.stringify(entry[key])) problems.push(`the list does not know the ${key} of "${slug}"`);
+  const [fullest] = entries.filter(({ entry }) => entry).toSorted((a, b) => filled(b) - filled(a));
+  for (const { slug } of entries.filter(({ entry }) => !entry)) await inList(slug);
+  if (fullest) {
+    const { slug, entry } = fullest;
+    const known = await inList(slug);
+    for (const key of known ? ['status', 'publishDate', 'category', 'tags'] : []) {
+      if (entry[key]?.length > 0 && JSON.stringify(known[key]) !== JSON.stringify(entry[key])) problems.push(`the list does not know the ${key} of "${slug}"`);
+    }
   }
   const count = await page.locator('.admin-filter-bar [role="status"]').textContent();
-  if (!count.match(/\d+/g)?.includes(String(entries.length))) problems.push(`the list says "${count}", and there are ${entries.length} entries`);
+  if (!count.match(/\d+/g)?.includes(String(slugs.length))) problems.push(`the list says "${count}", and there are ${slugs.length} entries`);
   if (await page.locator(PLACES.articleTable.selector).first().isVisible()) problems.push("Keystatic's own table stays beside the filtered list");
   await page.locator('.admin-views button').last().click();
   if (!(await shows('.admin-calendar td time'))) problems.push('the calendar never came');

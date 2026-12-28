@@ -72,7 +72,7 @@ Internal, and may change in any release: `ProviderKey`, `AnalyticsConfig`, `reso
 
 | Export | Declaration | Use |
 |---|---|---|
-| `withArticleList` | `function withArticleList<Schema extends Record<string, ComponentSchema>>(schema: Schema, texts: ListTexts = TEXTS): Schema` | Around the schema of the articles (`posts`): filters, a search in the titles and a calendar above their list. Stored values unchanged. The second argument replaces the English texts. |
+| `withArticleList` | `function withArticleList<Articles extends Collection<any, any>>(collection: Articles, texts: ListTexts = TEXTS): Articles` | Around the collection of the articles (`posts`): filters, a search in the titles and a calendar above their list. Stored values unchanged. The second argument replaces the English texts. |
 
 Internal, and may change in any release: `articleList`.
 
@@ -118,10 +118,10 @@ Internal, and may change in any release: `matches`, `extensionFor`, `dashboardDa
 
 | Export | Declaration | Use |
 |---|---|---|
-| `ArticleRow` | `interface ArticleRow { slug: string; title: string; status: string \| null; publishDate: string \| null; category: string \| null; tags: string[]; }` | Type of one article as `withArticleList()` knows it, drafts included. |
-| `stateOf` | `function stateOf(row: Pick<ArticleRow, 'title' \| 'status' \| 'publishDate'>, day: string): ArticleRowState` | The state of such an article on a given day: `live`, `scheduled`, `draft`, `incomplete` or `archived`. |
+| `ArticleRow` | `interface ArticleRow { slug: string; title: string; status: string \| null; publishDate: string \| null; category: string \| null; tags: string[]; isUnreadable?: boolean; }` | Type of one article as `withArticleList()` knows it, drafts included. |
+| `stateOf` | `function stateOf(row: ArticleRow, day: string): ArticleRowState` | The state of such an article on a given day: `live`, `scheduled`, `draft`, `incomplete`, `archived` or `unreadable`. |
 
-Internal, and may change in any release: `ARTICLE_STATES`, `ArticleRowState`, `ArticleFilters`, `filterArticles`, `weeksOf`, `shiftMonth`.
+Internal, and may change in any release: `ARTICLE_STATES`, `ArticleRowState`, `ArticleFilters`, `dayOf`, `filterArticles`, `weeksOf`, `shiftMonth`.
 
 ### `src/kit/photo-library.ts`
 

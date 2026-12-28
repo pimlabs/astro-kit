@@ -273,14 +273,14 @@ export const MODULES: Record<string, Record<string, string>> = {
     showDashboard: 'Puts the numbers and the newest articles above the cards on the front page of the admin. Called once, in `keystatic.config.ts`. Its argument replaces the English texts.',
   },
   'src/kit/admin-article-list.ts': {
-    withArticleList: 'Around the schema of the articles (`posts`): filters, a search in the titles and a calendar above their list. Stored values unchanged. The second argument replaces the English texts.',
+    withArticleList: 'Around the collection of the articles (`posts`): filters, a search in the titles and a calendar above their list. Stored values unchanged. The second argument replaces the English texts.',
   },
   'src/kit/admin-panel.ts': {
     showPanel: 'Puts a panel of your own above an element of one screen of the admin, and takes it away on the next. A panel that fails leaves the screen as it was.',
   },
   'src/kit/article-rows.ts': {
     ArticleRow: 'Type of one article as `withArticleList()` knows it, drafts included.',
-    stateOf: 'The state of such an article on a given day: `live`, `scheduled`, `draft`, `incomplete` or `archived`.',
+    stateOf: 'The state of such an article on a given day: `live`, `scheduled`, `draft`, `incomplete`, `archived` or `unreadable`.',
   },
   'src/kit/photo-library.ts': {
     withLibrary: 'A photo field with a button that offers the photos on the site. A choice is saved as a copy, like an upload. The second argument replaces the English texts.',
@@ -326,6 +326,7 @@ export const INTERNAL_MODULES: Record<string, string> = {
   'scripts/check-spec.mjs': 'imported by `scripts/doctor.mjs`',
   'scripts/check-parity.mjs': 'imported by `scripts/doctor.mjs`',
   'scripts/spec-history.mjs': 'imported by `scripts/check-spec.mjs`',
+  'src/kit/article-reader.ts': 'imported by `src/kit/admin-article-list.ts`',
   'src/pages/keystatic/[...params].astro': '`getStaticPaths`, called by Astro',
 };
 
@@ -334,7 +335,7 @@ export const INTERNAL_EXPORTS: Record<string, string[]> = {
   'scripts/sitemap-lastmod.mjs': ['contentFileForRoute'],
   'src/kit/admin-data.ts': ['matches', 'extensionFor', 'dashboardData'],
   'src/kit/admin-article-list.ts': ['articleList'],
-  'src/kit/article-rows.ts': ['ARTICLE_STATES', 'ArticleRowState', 'ArticleFilters', 'filterArticles', 'weeksOf', 'shiftMonth'],
+  'src/kit/article-rows.ts': ['ARTICLE_STATES', 'ArticleRowState', 'ArticleFilters', 'dayOf', 'filterArticles', 'weeksOf', 'shiftMonth'],
   'src/kit/keystatic-screen.ts': ['PLACES', 'HEADING_NODE', 'HOME', 'POSTS', 'FAILED'],
   'src/kit/branch-preview.ts': ['previewAlias', 'BranchPreview', 'readPreview'],
   'src/kit/photo.ts': ['Photo', 'PhotoLimits', 'PHOTO_LIMITS', 'megabytes', 'withExtension', 'fitWithin', 'shrinkPhoto'],

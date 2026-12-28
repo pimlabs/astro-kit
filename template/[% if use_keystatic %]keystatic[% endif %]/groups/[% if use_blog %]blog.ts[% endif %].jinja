@@ -43,7 +43,7 @@ const searchDescription = (empty: string) =>
   );
 
 export const blogCollections = {
-  posts: collection({
+  posts: withArticleList(collection({
     label: 'Articles',
     path: 'src/content/posts/*',
     slugField: 'title',
@@ -52,7 +52,7 @@ export const blogCollections = {
     columns: ['title', 'status', 'publishDate'],
     parseSlugForSort: newestArticlesFirst,
     previewUrl: branchPreview('/blog/{slug}/'),
-    schema: withArticleList({
+    schema: {
       title: fields.slug({
         name: { label: 'Title', validation: { isRequired: true } },
         slug: slug('The end of the web address, made from the title. Do not change it once the article is published: old links stop working[% if intake == 'rebuild' %], and for an article from the old site the next update of the site can fail[% endif %].'),
@@ -106,8 +106,8 @@ export const blogCollections = {
           },
         })
       ),
-    }),
-  }),
+    },
+  })),
 
   categories: collection({
     label: 'Categories',

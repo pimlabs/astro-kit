@@ -3,19 +3,18 @@
 // one is in use, a list or a calendar of our own stands in the place of its table.
 //
 //   import { withArticleList } from '../../src/kit/admin-article-list';
-//   posts: collection({ columns: ['title', 'status'], schema: withArticleList({ ... }) })
+//   posts: withArticleList(collection({ columns: ['title', 'status'], ... }))
 //
-// A list with `columns` reads every entry through the `reader` of its fields, in the
-// browser of an editor who has signed in. This listens there, so it knows drafts and
-// what was saved a minute ago, on any branch, and no public file has to name them.
-// Without `columns` Keystatic reads no entry, and nothing is added.
-import type { ComponentSchema } from '@keystatic/core';
+// How it knows the articles: article-reader.ts. Without `columns` Keystatic reads no
+// entry for its list, and nothing is added.
+import type { Collection } from '@keystatic/core';
 import { createElement as h, useEffect, useState, useSyncExternalStore } from 'react';
 import { type DashboardData, dashboardData } from './admin-data';
 import { showPanel } from './admin-panel';
 import { ARTICLE_STATES, type ArticleFilters, type ArticleRow, type ArticleRowState, filterArticles, shiftMonth, stateOf, weeksOf } from './article-rows';
+import { articles as knownArticles, forgetVisit, listenTo, onArticles } from './article-reader';
 import { today } from './blog';
-import { at, POSTS, reportFailure, showingInList } from './keystatic-screen';
+import { at, POSTS, showingInList } from './keystatic-screen';
 
 interface ListTexts {
   /** How dates are written, such as 'en-GB'. */
@@ -53,7 +52,7 @@ const TEXTS: ListTexts = {
   status: 'Status',
   category: 'Category',
   tag: 'Tag',
-  states: { live: 'On the site', scheduled: 'Scheduled', draft: 'Draft', incomplete: 'Incomplete', archived: 'Archived' },
+  states: { live: 'On the site', scheduled: 'Scheduled', draft: 'Draft', incomplete: 'Incomplete', archived: 'Archived', unreadable: 'Cannot be opened' },
   clear: 'Clear the filters',
   count: (articles) => `${articles} ${articles === 1 ? 'article' : 'articles'}`,
   countOf: (found, articles) => `${found} of ${articles} articles`,
@@ -67,83 +66,6 @@ const TEXTS: ListTexts = {
   open: (month) => `Go to ${month}`,
   undated: (articles) => `No publish date yet (${articles})`,
 };
-
-// --- the articles, as Keystatic reads them -----------------------------------
-
-type Read = (value: unknown, args?: { slug: string }) => unknown;
-interface Reader {
-  parse: Read;
-  parseWithSlug?: Read;
-}
-
-let rows: readonly ArticleRow[] = [];
-let reading: Map<string, ArticleRow> | null = null;
-let current: ArticleRow | undefined;
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-};
-
-/** Keystatic reads all entries in one go, so the first of them starts a new list. */
-function start(slug: string): ArticleRow {
-  if (!reading) {
-    const batch = new Map<string, ArticleRow>();
-    reading = batch;
-    queueMicrotask(() => {
-      reading = null;
-      rows = [...batch.values()];
-      for (const listener of listeners) listener();
-    });
-  }
-  current = { slug, title: '', status: null, publishDate: null, category: null, tags: [] };
-  reading.set(slug, current);
-  return current;
-}
-
-const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
-
-/** What each field of an article tells the list. */
-const TELLS: Record<string, (row: ArticleRow, value: unknown) => void> = {
-  status: (row, value) => void (row.status = text(value)),
-  publishDate: (row, value) => void (row.publishDate = text(value)?.slice(0, 10) ?? null),
-  category: (row, value) => void (row.category = text(value)),
-  tags: (row, value) => void (row.tags = Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === 'string') : []),
-};
-
-/** Runs `tell` after Keystatic's own `read`. What it returns or throws stays Keystatic's. */
-const overheard =
-  (read: Read, tell: (result: unknown, value: unknown, args?: { slug: string }) => void): Read =>
-  (value, args) => {
-    const result = read(value, args);
-    try {
-      tell(result, value, args);
-    } catch (error) {
-      reportFailure('article list', error);
-    }
-    return result;
-  };
-
-function listen(key: string, field: ComponentSchema): ComponentSchema {
-  const reader = (field as { reader?: Reader }).reader;
-  if (!reader) return field;
-  const { parse, parseWithSlug } = reader;
-  // The slug field: Keystatic reads it first, whatever its place in the schema.
-  if (parseWithSlug) {
-    const heard = overheard(parseWithSlug, (_result, value, args) => {
-      if (args) start(args.slug).title = text(value) ?? '';
-    });
-    return { ...field, reader: { ...reader, parseWithSlug: heard } } as unknown as ComponentSchema;
-  }
-  const tell = TELLS[key];
-  if (!tell) return field;
-  const heard = overheard(parse, (result) => {
-    if (reading && current) tell(current, result);
-  });
-  return { ...field, reader: { ...reader, parse: heard } } as unknown as ComponentSchema;
-}
-
-// --- the panel ---------------------------------------------------------------
 
 const search = () => (at('listSearch')[0] as HTMLInputElement | undefined)?.value ?? '';
 
@@ -304,13 +226,24 @@ const Calendar = ({ articles, base, month, day: now, texts, onMonth }: CalendarP
 };
 
 const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
-  const articles = useSyncExternalStore(subscribe, () => rows);
+  const articles = useSyncExternalStore(onArticles, knownArticles);
   const words = useSearch();
   const [view, setView] = useState(fromAddress);
   const [site, setSite] = useState<Partial<DashboardData>>({});
   useEffect(() => {
     // Without it, a category goes by its slug and today is the day of this browser.
     dashboardData().then(setSite, () => undefined);
+  }, []);
+  useEffect(() => forgetVisit, []);
+  // A click on this list in the menu, or a step back, asks for another view. Keystatic's search
+  // and our own changes replace the address. Without `navigation`, an older browser keeps the view.
+  useEffect(() => {
+    const { navigation } = window as { navigation?: Navigation };
+    const follow = ({ navigationType }: NavigationCurrentEntryChangeEvent) => {
+      if ((navigationType === 'push' || navigationType === 'traverse') && POSTS.test(window.location.pathname)) setView(fromAddress());
+    };
+    navigation?.addEventListener('currententrychange', follow);
+    return () => navigation?.removeEventListener('currententrychange', follow);
   }, []);
   // The search of Keystatic writes the address too, and drops what it does not know.
   useEffect(() => {
@@ -324,6 +257,8 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
   const month = chosen === 'now' ? day.slice(0, 7) : chosen;
   const isFiltered = words.trim() !== '' || Object.values(filters).some(Boolean);
   const found = isFiltered ? filterArticles(articles, filters, words, day) : articles;
+  // A search that finds nothing here leaves Keystatic's table: it answers for itself.
+  const isInUse = month !== '' || Object.values(filters).some(Boolean) || (isFiltered && found.length > 0);
   const nameOf = (category: string) => site.categories?.[category] ?? category;
   const options = (keys: (string | null)[], name = (key: string) => key) =>
     [...new Set(keys)].flatMap((key): [string, string][] => (key ? [ [key, name(key)] ] : [])).sort(([, a], [, b]) => a.localeCompare(b, texts.locale));
@@ -333,7 +268,7 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
 
   return h(
     'section',
-    { className: 'admin-filter', 'data-active': isFiltered || month !== '' || undefined, 'aria-label': texts.title },
+    { className: 'admin-filter', 'data-active': isInUse || undefined, 'aria-label': texts.title },
     h(
       'div',
       { className: 'admin-filter-bar' },
@@ -355,7 +290,7 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
       h('p', { className: 'admin-note', role: 'status' }, isFiltered ? texts.countOf(found.length, articles.length) : texts.count(articles.length))
     ),
     month !== '' && h(Calendar, { articles: found, base, month, day, texts, onMonth: set('month') }),
-    isFiltered &&
+    isInUse &&
       month === '' &&
       h(
         'div',
@@ -390,10 +325,12 @@ const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
 export const articleList = { isOn: false };
 
 /**
- * Around the schema of the articles, the collection `posts`. What is stored does not change.
- * It reads the fields `status`, `publishDate`, `category` and `tags`, where the schema has them.
+ * Around the collection of the articles, `posts`. What is stored does not change. It
+ * reads the slug field, `status`, `publishDate`, `category` and `tags`, in any order
+ * and where the schema has them.
  */
-export function withArticleList<Schema extends Record<string, ComponentSchema>>(schema: Schema, texts: ListTexts = TEXTS): Schema {
+export function withArticleList<Articles extends Collection<any, any>>(collection: Articles, texts: ListTexts = TEXTS): Articles {
+  if (!collection.columns?.length) return collection;
   articleList.isOn = true;
   showPanel({
     name: 'article list',
@@ -402,11 +339,8 @@ export function withArticleList<Schema extends Record<string, ComponentSchema>>(
     above: () => at('articleTable')[0],
     draw: (base) => h(ArticleList, { base, texts }),
   });
-  // The note for the check stands on the first field: a schema has no place of its own for one.
-  return Object.fromEntries(
-    Object.entries(schema).map(([key, field], index) => {
-      const heard = listen(key, field);
-      return [key, index === 0 ? showingInList(heard, '.admin-filter-bar') : heard];
-    })
-  ) as Schema;
+  const heard = listenTo(collection);
+  const { slugField } = heard;
+  // The note for the check stands on a field: a collection has no place of its own for one.
+  return { ...heard, schema: { ...heard.schema, [slugField]: showingInList(heard.schema[slugField], '.admin-filter-bar') } };
 }

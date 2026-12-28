@@ -1,8 +1,8 @@
 // The articles as the list in the admin knows them: which state each is in, which
 // ones a filter leaves, and the weeks of a calendar. Pure, for the admin and bun test.
-import { isLive } from './blog';
+import { isLive, SLUG } from './blog';
 
-/** Told by the signed-in admin (admin-article-list.ts), drafts included. Never in a public file. */
+/** Told by the signed-in admin (article-reader.ts), drafts included. Never in a public file. */
 export interface ArticleRow {
   slug: string;
   title: string;
@@ -10,16 +10,26 @@ export interface ArticleRow {
   publishDate: string | null;
   category: string | null;
   tags: string[];
+  /** Keystatic cannot open the file, so only its slug is known. */
+  isUnreadable?: boolean;
 }
 
-/** In the order of the choices. `incomplete` is published, and not on the site because its title or date is missing. */
-export const ARTICLE_STATES = ['live', 'scheduled', 'draft', 'incomplete', 'archived'] as const;
+/** In the order of the choices. `incomplete` is published, and not on the site because its title, its date or a slug that can be an address is missing. */
+export const ARTICLE_STATES = ['live', 'scheduled', 'draft', 'incomplete', 'archived', 'unreadable'] as const;
 export type ArticleRowState = (typeof ARTICLE_STATES)[number];
 
-export function stateOf(row: Pick<ArticleRow, 'title' | 'status' | 'publishDate'>, day: string): ArticleRowState {
+/** The day of a stored date, or null for one that does not exist, such as 2026-02-30. */
+export function dayOf(date: string | null): string | null {
+  const day = date?.slice(0, 10) ?? '';
+  const time = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(time.getTime()) && time.toISOString().startsWith(day) ? day : null;
+}
+
+export function stateOf(row: ArticleRow, day: string): ArticleRowState {
+  if (row.isUnreadable) return 'unreadable';
   if (row.status === 'archived') return 'archived';
   if (row.status !== 'published') return 'draft';
-  if (!row.title || !row.publishDate) return 'incomplete';
+  if (!row.title || !row.publishDate || !SLUG.test(row.slug)) return 'incomplete';
   return isLive(row, day) ? 'live' : 'scheduled';
 }
 

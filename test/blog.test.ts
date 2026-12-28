@@ -21,6 +21,8 @@ put('admin-data.ts', files.get('src/kit/admin-data.ts')!.data);
 const admin = await import(join(dir, 'admin-data.ts'));
 put('article-rows.ts', files.get('src/kit/article-rows.ts')!.data);
 const list = await import(join(dir, 'article-rows.ts'));
+for (const name of ['article-reader.ts', 'keystatic-screen.ts']) put(name, files.get(`src/kit/${name}`)!.data);
+const reader = await import(join(dir, 'article-reader.ts'));
 
 test('an article is live once it is published and its day has begun in the zone of the site', () => {
   const evening = new Date('2026-03-01T18:00:00Z');
@@ -123,6 +125,7 @@ test('the state of an article in the list is the one the site goes by', () => {
   expect(state({ publishDate: '2026-03-03' })).toBe('scheduled');
   expect(state({ publishDate: null })).toBe('incomplete');
   expect(state({ title: '' })).toBe('incomplete');
+  expect(state({ slug: 'v1.2' })).toBe('incomplete');
   expect(state({ status: 'archived', title: '' })).toBe('archived');
   for (const status of ['draft', '', null]) expect(state({ status })).toBe('draft');
 });
@@ -144,6 +147,70 @@ test('the filters and the search narrow the list together', () => {
   expect(slugs({ category: 'news', tag: 'x' })).toEqual(['old']);
   expect(slugs({}, ' march  SNOW ')).toEqual(['new']);
   expect(slugs({ tag: 'x' }, 'snow')).toEqual([]);
+});
+
+/** Reads entries as the list of Keystatic does: names, then every field in the order of the schema. */
+async function visit(order: string[], entries: Record<string, Record<string, unknown> | null>) {
+  const parse = (value: unknown) => value ?? null;
+  const parseWithSlug = (value: unknown) => {
+    if (!value) throw new Error('required');
+    return { name: value };
+  };
+  const schema = Object.fromEntries(order.map((key) => [key, { kind: 'form', reader: key === 'title' ? { parse, parseWithSlug } : { parse } }]));
+  const { schema: heard, slugField, parseSlugForSort } = reader.listenTo({ slugField: 'title', schema });
+  expect(Object.keys(heard)).toEqual(order);
+  reader.forgetVisit();
+  for (const slug of Object.keys(entries)) parseSlugForSort(slug);
+  await Promise.resolve();
+  for (const [slug, data] of Object.entries(entries)) {
+    if (!data || Object.keys(data).some((key) => !order.includes(key))) continue;
+    for (const [key, field] of Object.entries<{ reader: { parse(value: unknown): unknown; parseWithSlug(value: unknown, args: object): unknown } }>(heard)) {
+      try {
+        if (key === slugField) field.reader.parseWithSlug(data[key], { slug });
+        else field.reader.parse(data[key]);
+      } catch {}
+    }
+  }
+  await Promise.resolve();
+  return reader.articles();
+}
+
+test('the list knows the fields of each article, whatever their order in the schema', async () => {
+  const entries = {
+    a: { title: 'A', status: 'published', publishDate: '2026-03-01', category: 'news', tags: ['x'] },
+    b: { title: 'B', status: 'draft' },
+    c: { title: 'C', status: 'archived', publishDate: '2026-01-01' },
+  };
+  const rows = [
+    row('a', { title: 'A', category: 'news', tags: ['x'] }),
+    row('b', { title: 'B', status: 'draft', publishDate: null }),
+    row('c', { title: 'C', status: 'archived', publishDate: '2026-01-01' }),
+  ];
+  for (const order of [['title', 'status', 'publishDate', 'category', 'tags'], ['status', 'publishDate', 'title', 'category', 'tags'], ['tags', 'category', 'publishDate', 'status', 'title']]) {
+    expect(await visit(order, entries)).toEqual(rows);
+  }
+});
+
+test('an article that Keystatic refuses is in the list, and leaves the others as they are', async () => {
+  const rows = await visit(['title', 'status', 'publishDate', 'category', 'tags'], {
+    a: { title: 'A', status: 'draft' },
+    untitled: { status: 'published', publishDate: '2026-03-01' },
+    'unknown-key': { title: 'Key', other: 1 },
+    'no-yaml': null,
+    z: { title: 'Z', status: 'published', publishDate: '2026-13-01' },
+  });
+  expect(rows).toEqual([
+    row('a', { title: 'A', status: 'draft', publishDate: null }),
+    row('untitled', { title: '' }),
+    row('z', { title: 'Z', publishDate: null }),
+    ...['unknown-key', 'no-yaml'].map((slug) => row(slug, { title: '', status: null, publishDate: null, isUnreadable: true })),
+  ]);
+  expect(rows.map((article: object) => list.stateOf(article, '2026-03-02'))).toEqual(['draft', 'incomplete', 'incomplete', 'unreadable', 'unreadable']);
+});
+
+test('a day that does not exist is no date', () => {
+  for (const date of ['2026-13-01', '2026-02-30', 'soon', '', null]) expect(list.dayOf(date), `${date}`).toBeNull();
+  expect(list.dayOf('2026-02-28T08:00:00+07:00')).toBe('2026-02-28');
 });
 
 test('a month of the calendar has whole weeks from Monday to Sunday', () => {
