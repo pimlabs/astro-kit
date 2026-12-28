@@ -108,6 +108,10 @@ Before launch, rename freely. After launch, every rename is an exact 301 in
 may have linked to the old path. Write the slashed and the unslashed form, and
 never a splat.
 
+Articles and categories are the exception where `astro.config.mjs` calls
+`articleRedirects()`: after a build it writes the rules of a renamed, deleted or
+archived one to `dist/_redirects`. A rule in `public/_redirects` wins over it.
+
 ## Going unslashed
 
 Legitimate, and it costs an inversion of every row in the table above, all of

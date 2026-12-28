@@ -1,0 +1,228 @@
+// @ts-check
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Keeps the old address of an article or a category working, without a developer.
+ * After a build, `articleRedirects()` adds to dist/_redirects:
+ *
+ *   - an archived article: to its category, 302, because it may come back
+ *   - a changed slug, read from git: to the new address, 301
+ *   - a deleted article, read from git: to its category, or else the blog, 301
+ *   - a deleted category, read from git: to the blog, 301
+ *
+ * The rules in public/_redirects win. Cloudflare applies a redirect also where a page
+ * exists, so an address that has a page gets no rule, and no rule leads to a page that
+ * is not there. Nothing here fails the build: an editor must not be able to stop a deploy.
+ */
+
+const POSTS = 'src/content/posts';
+const CATEGORIES = 'src/data/categories';
+
+/** Cloudflare refuses the exact rules after this many, and deploy.yml fails on a refused rule. */
+const MAX_RULES = 2000;
+
+/** The address GitHub gives to the app of Keystatic Cloud. */
+const KEYSTATIC_CLOUD = /^(\d+\+)?keystatic-cloud\[bot\]@users\.noreply\.github\.com$/i;
+
+/** @typedef {{ from: string, to: string[], status: 301 | 302 }} Wanted `to`: the first one that leads to a page counts */
+/** @typedef {{ from: string, to: string, status: 301 | 302 }} Rule */
+
+/**
+ * The rules to add, and what was left out with the reason.
+ *
+ * @param {string} existing the text of _redirects
+ * @param {Wanted[]} wanted the first one for an address counts
+ * @param {(path: string) => boolean} isBuilt whether the build has a page there
+ * @param {number} [max] exact rules that Cloudflare takes
+ */
+export function chooseRules(existing, wanted, isBuilt, max = MAX_RULES) {
+  const lines = existing.split('\n').flatMap((line) => /^\s*(\/\S*)\s+\S/.exec(line)?.[1] ?? []);
+  const withSlash = (/** @type {string} */ path) => (path.endsWith('/') ? path : `${path}/`);
+  const exact = new Set(lines.filter((path) => !/[:*]/.test(path)).map(withSlash));
+  const patterns = lines
+    .filter((path) => /[:*]/.test(path))
+    .map((path) => new RegExp(`^${path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/:[A-Za-z]\w*/g, '[^/]+')}$`));
+  const isTaken = (/** @type {string} */ path) => exact.has(path) || patterns.some((pattern) => pattern.test(path) || pattern.test(path.slice(0, -1)));
+
+  /** @type {Map<string, Wanted>} */
+  const chosen = new Map();
+  /** @type {string[]} */
+  const skipped = [];
+  for (const rule of wanted) {
+    if (chosen.has(rule.from) || isBuilt(rule.from)) continue;
+    if (isTaken(rule.from)) skipped.push(`${rule.from}: public/_redirects has a rule for it`);
+    else chosen.set(rule.from, rule);
+  }
+
+  /**
+   * Where a visitor ends, so that one is sent on once. Temporary when any step is.
+   *
+   * @param {Wanted} rule
+   * @param {string[]} passed
+   * @returns {{ to: string, status: 301 | 302 } | undefined}
+   */
+  const follow = (rule, passed = []) => {
+    for (const to of rule.to) {
+      if (isBuilt(to) || exact.has(to)) return { to, status: rule.status };
+      const next = chosen.get(to);
+      const end = next && !passed.includes(to) ? follow(next, [...passed, rule.from]) : undefined;
+      if (end) return { to: end.to, status: rule.status === 302 ? 302 : end.status };
+    }
+    return undefined;
+  };
+
+  /** @type {Rule[]} */
+  const rules = [];
+  // Each address is written with and without the slash.
+  const room = Math.floor((max - lines.length) / 2);
+  for (const rule of chosen.values()) {
+    const end = follow(rule);
+    if (!end || end.to === rule.from) skipped.push(`${rule.from}: ${rule.to[0]} is not on the site`);
+    else if (rules.length >= room) skipped.push(`${rule.from}: Cloudflare takes ${max} rules`);
+    else rules.push({ from: rule.from, ...end });
+  }
+  return { rules, skipped };
+}
+
+/**
+ * Above the first pattern rule, because Cloudflare counts every rule below one as a pattern, and takes only 100.
+ *
+ * @param {string} existing
+ * @param {Rule[]} rules
+ */
+export function addRules(existing, rules) {
+  if (rules.length === 0) return existing;
+  // Neither form is a file, so nothing adds the slash.
+  const lines = rules.flatMap(({ from, to, status }) => [`${from} ${to} ${status}`, `${from.slice(0, -1)} ${to} ${status}`]);
+  const block = `# Moved, deleted and archived articles: src/kit/article-redirects.mjs\n${lines.join('\n')}\n`;
+  const at = existing.search(/^[ \t]*\/\S*[:*]/m);
+  if (at < 0) return `${existing.trimEnd()}\n\n${block}`.trimStart();
+  return `${existing.slice(0, at)}${block}\n${existing.slice(at)}`;
+}
+
+/** @typedef {{ from: string, to?: string, sha: string }} Change a file that got another name, or none: deleted */
+
+/** The file of an article or a category, with a name that gets a page (SLUG in blog.ts). @param {string} file */
+const isEntry = (file) => /^[a-z0-9_-]+$/.test(basename(file, extname(file))) && [`${POSTS}.md`, `${CATEGORIES}.json`].includes(dirname(file) + extname(file));
+
+/**
+ * The renames and deletions in the output of `git log --name-status`, newest first.
+ *
+ * @param {string} log with %x1e%H%x1f%ae before each commit
+ * @returns {Change[]}
+ */
+export const readChanges = (log) =>
+  log.split('\x1e').slice(1).flatMap((commit) => {
+    const [head = '', ...lines] = commit.split('\n');
+    const [sha = '', author = ''] = head.split('\x1f');
+    /** @type {Change[]} */
+    const renamed = [];
+    /** @type {string[]} */
+    const added = [];
+    /** @type {string[]} */
+    const deleted = [];
+    for (const line of lines) {
+      const [kind = '', from = '', to = ''] = line.split('\t');
+      if (kind === 'A' && isEntry(from)) added.push(from);
+      else if (kind.startsWith('R') && isEntry(from) && dirname(from) === dirname(to) && isEntry(to)) renamed.push({ from, to, sha });
+      else if (/^[DR]/.test(kind) && isEntry(from)) deleted.push(from);
+    }
+    // A save in the admin is about one entry: a new slug, with a text so new that git sees two files.
+    const [only = '', next = ''] = [deleted[0], added[0]];
+    if (KEYSTATIC_CLOUD.test(author) && deleted.length === 1 && added.length === 1 && dirname(only) === dirname(next)) return [...renamed, { from: only, to: next, sha }];
+    return [...renamed, ...deleted.map((from) => ({ from, sha }))];
+  });
+
+/** @param {string} article @param {string} key */
+function field(article, key) {
+  const frontMatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(article)?.[1] ?? '';
+  return new RegExp(`^${key}:[ \\t]*["']?([^"'\\s]+)`, 'm').exec(frontMatter)?.[1] ?? '';
+}
+
+/**
+ * What the content and its history ask for, before anything is known about the build.
+ *
+ * @param {string} root
+ * @param {string} blog the address of the blog
+ * @returns {Wanted[]}
+ */
+export function wantedRules(root, blog = '/blog/') {
+  /** Empty where git has no answer. @param {string[]} args */
+  const git = (...args) => {
+    try {
+      return execFileSync('git', ['-c', 'core.quotepath=off', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1e9 });
+    } catch {
+      return '';
+    }
+  };
+  const slugOf = (/** @type {string} */ file) => basename(file, extname(file));
+  const address = (/** @type {string} */ file) => `${blog}${dirname(file) === CATEGORIES ? 'category/' : ''}${slugOf(file)}/`;
+  /** The category may have gone too: then its own rule is followed, or else the blog is next. */
+  const listsOf = (/** @type {string} */ article) => {
+    const category = field(article, 'category');
+    return category ? [address(`${CATEGORIES}/${category}.json`), blog] : [blog];
+  };
+
+  const folder = join(root, POSTS);
+  const archived = (existsSync(folder) ? readdirSync(folder) : [])
+    .map((name) => `${POSTS}/${name}`)
+    .filter(isEntry)
+    .flatMap((file) => {
+      const article = readFileSync(join(root, file), 'utf8');
+      return field(article, 'status') === 'archived' ? [{ from: address(file), to: listsOf(article), status: /** @type {const} */ (302) }] : [];
+    });
+
+  /** Where a deleted file leads. Nowhere when it was never on the site. @param {string} file @param {string} sha @returns {string[]} */
+  const afterDeletion = (file, sha) => {
+    if (dirname(file) === CATEGORIES) return [blog];
+    const article = git('show', `${sha}^:${file}`);
+    const wasOnSite =
+      /^(published|archived)$/.test(field(article, 'status')) ||
+      // Set to Draft first, and deleted after that.
+      git('log', '-1', '--format=%H', '-G', '^status:[ \t]*["\']?published', `${sha}^`, '--', file) !== '';
+    return wasOnSite ? listsOf(article) : [];
+  };
+
+  const log = git('log', '--topo-order', '--diff-filter=ARD', '-M', '--name-status', '--format=%x1e%H%x1f%ae', '--', POSTS, CATEGORIES);
+  /** What became of the file that had this name, at the point in the history that the loop has reached. @type {Map<string, string[]>} */
+  const fate = new Map();
+  /** @type {Wanted[]} */
+  const moved = [];
+  for (const { from, to, sha } of readChanges(log)) {
+    const end = to ? (fate.get(to) ?? [address(to)]) : afterDeletion(from, sha);
+    // Of two files that had one name, the later one counts: chooseRules() takes the first rule.
+    if (end.length > 0 && end[0] !== address(from)) moved.push({ from: address(from), to: end, status: 301 });
+    fate.set(from, end);
+  }
+  return [...archived, ...moved];
+}
+
+/**
+ * An Astro integration, for `integrations` in astro.config.mjs.
+ *
+ * @param {string} [blog] the address of the blog, when it is not /blog/. Categories stand below it, in category/.
+ * @returns {import('astro').AstroIntegration}
+ */
+export function articleRedirects(blog = '/blog/') {
+  return {
+    name: 'article-redirects',
+    hooks: {
+      'astro:build:done': ({ dir, logger }) => {
+        const root = process.cwd();
+        const dist = fileURLToPath(dir);
+        const file = join(dist, '_redirects');
+        const existing = existsSync(file) ? readFileSync(file, 'utf8') : '';
+        const { rules, skipped } = chooseRules(existing, wantedRules(root, blog), (path) => existsSync(join(dist, path, 'index.html')));
+        // A clone without its history, such as in a cloud session. deploy.yml fetches all of it.
+        if (existsSync(join(root, '.git/shallow'))) logger.warn('this clone lacks older commits, so redirects from old addresses may be missing');
+        for (const line of skipped) logger.warn(`no redirect from ${line}`);
+        if (rules.length === 0) return;
+        writeFileSync(file, addRules(existing, rules));
+        logger.info(`${rules.length} old address(es) of articles redirected`);
+      },
+    },
+  };
+}

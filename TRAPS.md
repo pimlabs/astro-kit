@@ -86,6 +86,12 @@ Every trap below builds green and deploys green; the damage shows up later or ne
 - Fix: run `astro-kit update`; the check now compares the path with the first column of each rule, as text. If CI then reports a path, put its rule back in `public/_redirects`.
 - Check: `grep -nE "grep -qE '\^.*[\]s' dist/_redirects" .github/workflows/deploy.yml`
 
+### article-old-address-lost
+- Symptom: the old address of a blog article answers 404 after an editor changed its slug, deleted it or archived it, and links and search results that lead there stop working.
+- Why it is silent: the build does not know that a page is gone, and the admin gives no warning. Only a rebuilt site with a `keep` row for that address fails, and then no save reaches the site any more.
+- Fix: run `astro-kit update`, import `articleRedirects` from `./src/kit/article-redirects.mjs` in `astro.config.mjs`, and add `articleRedirects()` to `integrations`. It reads git, so it also covers what changed before.
+- Check: `[ ! -d src/content/posts ] || grep -q 'articleRedirects(' astro.config.mjs || echo "MISSING: no redirect from the old address of an article"`
+
 ### audit-excluded-path-unmapped
 - Symptom: after cutover a legacy URL answers 404 although the old sitemap listed it, and the parity gate was green.
 - Why it is silent: an audit run with `--exclude` before the kit fix dropped those paths from `audit/url-map.md` altogether, and `check-parity.mjs` only checks paths the map and `urls.json` know.

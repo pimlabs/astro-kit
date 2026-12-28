@@ -62,6 +62,14 @@ Internal, and may change in any release: `ProviderKey`, `AnalyticsConfig`, `reso
 
 Internal, and may change in any release: `HeldArticle`, `parseApprovers`, `savedBy`, `holdUnapproved`, `isWanted`.
 
+### `src/kit/article-redirects.mjs`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `articleRedirects` | `function articleRedirects(blog = '/blog/')` | An Astro integration that adds to `dist/_redirects` a rule from the old address of each article or category that was renamed, deleted or archived. Its argument is the address of the blog, when it is not `/blog/`. |
+
+Internal, and may change in any release: `chooseRules`, `addRules`, `readChanges`, `wantedRules`.
+
 ### `src/kit/article-sections.ts`
 
 | Export | Declaration | Use |

@@ -15,6 +15,7 @@ edit against the kit's change, and a clash leaves conflict markers.
 | `admin-fields.ts`, `admin.css` | Form helpers for the admin: section headings, links to them, a character counter, a link to the page | Keystatic is on |
 | `admin-dashboard.ts`, `photo-library.ts`, `admin-data.ts` | The numbers on the front page of the admin, the button that offers photos of the site, and what both read | The blog and Keystatic are on |
 | `admin-article-list.ts`, `article-reader.ts`, `article-rows.ts` | The filters, the search and the calendar above the list of articles, how they know the articles, and the rules they go by | The blog and Keystatic are on |
+| `article-redirects.mjs` | Keeps the old address of a renamed, deleted or archived article working, in `dist/_redirects` | The blog is on |
 | `article-sections.ts` | The ready-made blocks in the text of an article: how they are stored and found again | The blog is on |
 | `admin-sections.ts` | `articleSection()`, such a block in the editor | The blog and Keystatic are on |
 | `approval.ts`, `admin-approval.ts` | Holds back articles that no approver has saved, before the build; the button of the approver in the form | `use_approval` is on |

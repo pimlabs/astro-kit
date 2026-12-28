@@ -59,12 +59,12 @@ export const blogCollections = {
     schema: {
       title: fields.slug({
         name: { label: 'Title', validation: { isRequired: true } },
-        slug: slug('The end of the web address, made from the title. Do not change it once the article is published: old links stop working[% if intake == 'rebuild' %], and for an article from the old site the next update of the site can fail[% endif %].'),
+        slug: slug('The end of the web address, made from the title. Once the article is published, change it only when you must: old links are sent on to the new address, but search engines need time to follow.'),
       }),
       _publish: section('Publish'),
       status: fields.select({
         label: 'Status',
-        description: 'Draft: not on the site. Published: on the site from the publish date. Archived: taken off the site and kept here.[% if intake == 'rebuild' %] Ask a developer before you archive an article from the old site: its address needs a redirect first, or the next update of the site can fail.[% endif %]',
+        description: 'Draft: not on the site. Published: on the site from the publish date. Archived: taken off the site and kept here, and old links lead to its category. The same happens when you delete a published article.',
         options: ARTICLE_STATUSES,
         defaultValue: 'draft',
       }),[% if use_approval %]
@@ -125,7 +125,7 @@ export const blogCollections = {
     schema: {
       name: fields.slug({
         name: { label: 'Name', description: 'A new category has its own page at once.', validation: { isRequired: true } },
-        slug: slug('The end of the web address. Do not change it later: articles refer to it, and old links stop working.'),
+        slug: slug('The end of the web address. Do not change it later: articles refer to it, and would lose their category.'),
       }),
       intro: fields.text({ label: 'Introduction', description: 'Under the heading of the category page. Empty: no text.', multiline: true }),
       seoTitle: searchTitle('Empty: the name is used.'),

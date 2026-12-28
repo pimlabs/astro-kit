@@ -148,12 +148,18 @@ form.
   differ in a capital are two pages. A file made by hand with another name is left out with a
   warning, and on a site with the admin `check-keystatic-data.mjs` fails and names it. An article
   of an old site whose address breaks the rule gets a new slug and a redirect from the old address.
-- Changing the slug of a published article, or archiving it, breaks its links: there is no
-  automatic redirect yet. **On a rebuilt site it can also stop the production deploy**: when the
-  article has a `keep` row in `audit/url-map.md`, `check-parity.mjs` fails with `keep-built`.
-  The form tells editors to ask a developer first. The way out is all three: a 301 rule for the
-  old address in `public/_redirects`, the row changed to `redirect` with that target, and an
-  answered row in `docs/decisions.md` that the row cites.
+- The address of an article keeps working when an editor changes its slug, deletes it or archives it.
+  After each build `src/kit/article-redirects.mjs` adds exact rules to `dist/_redirects`: to the new
+  address, or else to the category, or else to the blog. The rule of an archived article is a 302,
+  because it may come back; the others are 301. Changed slugs and deletions come from git, so the
+  build needs the full history, which `deploy.yml` fetches. On a rebuilt site `check-parity.mjs`
+  accepts such an address as `moved`.
+  - A rule in `public/_redirects` wins, and an address that has a page gets no rule. What is left
+    out stands in the build log as a warning.
+  - An article set back to Draft gets none: its address answers 404 until it is published, renamed or deleted.
+  - Not covered: the later pages of a list (`/blog/page/3/`), and a slug changed outside the admin together
+    with most of the text, which git sees as a deletion.
+  - `astro dev` and `bun run preview` do not read the rules. `bun run preview:worker` does.
 - The admin lists the newest article first from a list of slugs in its bundle, which anyone can
   download. It names only articles that are on the site.
 
@@ -170,8 +176,7 @@ tried against a stand-in for Keystatic Cloud. The kit makes the calls that Keyst
 the login of the editor, all of them in `src/kit/admin-files.ts`. `check-admin.mjs` compares them with
 the installed package, so a version of Keystatic that changes them does not get into a release. The
 save replaces the lines `status` and `category` and leaves every other byte. It reads each file again
-first, and leaves an article that changed since the list was opened. On a rebuilt site, archiving an
-article from the old site needs a redirect first, here as in its own form.
+first, and leaves an article that changed since the list was opened.
 
 No check sees a change on Keystatic's server. Then a save is refused, or its outcome is unclear and the
 editor is told to look at the list first. It also needs the branch among the first 100 of the repository.
@@ -486,7 +491,7 @@ they need is manual, and small by design:
 | `use_keystatic` | admin route, `src/kit/Keystatic*`, check script, rule | Add deps, the dev API integration, `keystatic.config.ts`, `keystatic/`, the `_redirects` lines |
 | `use_web3forms` | forms rule | Add the island, `forms.ts`, React, and the form block in `contact.astro` |
 | `use_whatsapp` | none, only the doctor check | Copy `src/data/whatsapp.json`, `src/lib/whatsapp*.ts` and `src/components/WhatsApp*.astro` from a scratch `astro-kit new --set use_whatsapp=true`, then the lines that name WhatsApp in Layout, `contact.astro`, `ui.ts`, `Button.astro` (`popovertarget`), the Keystatic config and the event catalogue |
-| `use_blog` | `src/kit/blog.ts`, `src/kit/article-sections.ts`, `src/kit/unused-originals.mjs`; with the admin also `src/kit/admin-article.ts`, `admin-sections.ts`, `admin-dashboard.ts`, `admin-article-list.ts`, `article-reader.ts`, `article-rows.ts`, `admin-panel.ts`, `photo-library.ts`, `admin-data.ts` and `article-order.mjs` | First bring `seo.ts`, `schema.ts`, `share-image.ts`, `Seo.astro`, `Breadcrumbs.astro` and the `crumbs` prop of Layout up to v0.13.0, as its entry in the CHANGELOG says: the blog reads `editableSeo`, `metaDescription` and `machineDate` from them. In a `share-image.ts` of v0.13.0, also add `layout: 'none'` to its `getImage()` call: the blog's `image.layout` reaches it, and `check-dist-assets.mjs` then fails on the extra files. Then copy `src/lib/articles.ts`, `src/pages/blog/`, `src/pages/admin-data/`, `src/components/Article*.astro`, `ContactBox.astro`, `Prose.astro`, `keystatic/sections.ts` and `keystatic/groups/blog.ts` from a scratch `astro-kit new --set use_blog=true`, then the lines that name the blog in `content.config.ts`, `seo.ts`, `nav.ts`, `ui.ts`, `robots.txt.ts`, `astro.config.mjs`, the Keystatic config and its menu icons. Set `daily_rebuild` and add the `/blog/` line to `lastmod_routes` yourself: recorded answers do not change |
+| `use_blog` | `src/kit/blog.ts`, `src/kit/article-sections.ts`, `src/kit/article-redirects.mjs`, `src/kit/unused-originals.mjs`; with the admin also `src/kit/admin-article.ts`, `admin-sections.ts`, `admin-dashboard.ts`, `admin-article-list.ts`, `article-reader.ts`, `article-rows.ts`, `admin-panel.ts`, `photo-library.ts`, `admin-data.ts` and `article-order.mjs` | First bring `seo.ts`, `schema.ts`, `share-image.ts`, `Seo.astro`, `Breadcrumbs.astro` and the `crumbs` prop of Layout up to v0.13.0, as its entry in the CHANGELOG says: the blog reads `editableSeo`, `metaDescription` and `machineDate` from them. In a `share-image.ts` of v0.13.0, also add `layout: 'none'` to its `getImage()` call: the blog's `image.layout` reaches it, and `check-dist-assets.mjs` then fails on the extra files. Then copy `src/lib/articles.ts`, `src/pages/blog/`, `src/pages/admin-data/`, `src/components/Article*.astro`, `ContactBox.astro`, `Prose.astro`, `keystatic/sections.ts` and `keystatic/groups/blog.ts` from a scratch `astro-kit new --set use_blog=true`, then the lines that name the blog in `content.config.ts`, `seo.ts`, `nav.ts`, `ui.ts`, `robots.txt.ts`, `astro.config.mjs`, the Keystatic config and its menu icons. Set `daily_rebuild` and add the `/blog/` line to `lastmod_routes` yourself: recorded answers do not change |
 | `use_approval` | `src/kit/approval.ts`, `admin-approval.ts`, the step in `deploy.yml` | Make `keystatic/approvers.json` with `{ "approvers": [] }`. In `keystatic/groups/blog.ts` import `approval` from `../../src/kit/admin-approval` and add `approvedAt: approval(),` under `status`. Copy `src/pages/admin-data/dashboard.json.ts` from a scratch `astro-kit new --set use_blog=true --set use_approval=true`. The list and the dashboard need `withArticleList()` and `showDashboard()`. Then add the addresses to the list. To turn it off for a while, empty the list. To remove it, first take `approval` out of `keystatic/groups/blog.ts` (the import and the field) put the `dashboard.json.ts` of a scratch site without `use_approval` in place of yours, and delete the `approvedAt:` lines in `src/content/posts/`, which the admin otherwise refuses. Then `astro-kit update --set use_approval=false`, and delete `keystatic/approvers.json` |
 | `use_bulk_edit` | `src/kit/admin-bulk-edit.ts`, `bulk-save.ts`, `admin-files.ts` | Import `allowBulkEdit` from `./src/kit/admin-bulk-edit` in `keystatic.config.ts` and call it at the end. The list of articles needs `withArticleList()` |
 | `use_widgets` | none | From a scratch `astro-kit new` with the same answers and `--set use_widgets=true`, copy `src/data/widgets.json`, `src/lib/widgets.ts`, `keystatic/groups/widgets.ts`, and `Footer.astro`, `FooterBlock.astro` and `ContactDetails.astro` from `src/components/`; with a blog also `ArticleSidebar.astro`, `ContactBox.astro` and the lines about `blocks` in `src/pages/blog/[slug].astro`. Add `latest` to `UI.blog` with a blog, then the lines that name the widgets in the Keystatic config and its menu icons |
@@ -495,7 +500,7 @@ they need is manual, and small by design:
 
 Turning the blog off again (`use_blog=false`) removes the managed files and nothing else, and the
 build then fails on their imports. Remove by hand what the row above adds, starting with
-`articleOrder` and `unusedOriginals` in `astro.config.mjs`. `daily_rebuild: true` and the `/blog/`
+`articleOrder`, `articleRedirects` and `unusedOriginals` in `astro.config.mjs`. `daily_rebuild: true` and the `/blog/`
 line of `lastmod_routes` stay in `.astro-kit.yml` until you set them back. Every article address
 stops working, so add redirects.
 
