@@ -14,6 +14,11 @@ The releases up to v0.13.0 were made before this repository was public. They sta
   - Without it, the footer is code as before. It starts with the footer every site has, and with nothing beside the articles.
   - All of it is starter files, so **existing sites** get nothing at `update`; `docs/STARTER.md`, section 9, says what to copy.
 
+- New question `use_bulk_edit`, off by default: an editor ticks articles in the list of the admin and gives them another status or category in one save.
+  - It names every article and what happens to it before it saves, and can take the change back afterwards. It changes one line in each file and nothing else, all of them in one commit or none. An article that somebody else has just changed is left as it is.
+  - **Not yet proven with the real Keystatic Cloud**, only with a stand-in for it. Keystatic has no official way to save many entries, so the kit makes the calls Keystatic itself makes. They stand in one file, `src/kit/admin-files.ts`, and `check-admin.mjs` compares them with the installed version. Where Keystatic Cloud refuses, nothing is saved. Try it once on a `content/` branch.
+  - **Existing sites with this blog and `withArticleList()`, optional:** `astro-kit update --set use_bulk_edit=true`, then call `allowBulkEdit()` from `./src/kit/admin-bulk-edit` at the end of `keystatic.config.ts`.
+
 ## v0.16.0 (2026-12-28)
 
 - The kit decides the version of Keystatic, because the admin holds parts of the kit's own that Keystatic does not promise a place for.

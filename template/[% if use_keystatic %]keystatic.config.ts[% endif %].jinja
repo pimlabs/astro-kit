@@ -9,6 +9,9 @@ import { settingsSingletons } from './keystatic/groups/settings';
 import { widgetSingletons } from './keystatic/groups/widgets';
 [%- endif %]
 [%- if use_blog %]
+[%- if use_bulk_edit %]
+import { allowBulkEdit } from './src/kit/admin-bulk-edit';
+[%- endif %]
 import { showDashboard } from './src/kit/admin-dashboard';
 [%- endif %]
 
@@ -82,4 +85,9 @@ export default config({
 
 // Numbers and the newest articles on the front page. Take this line out for none.
 showDashboard();
+[%- if use_bulk_edit %]
+
+// Ticks in the list of articles, to change the status or the category of many at once.
+allowBulkEdit();
+[%- endif %]
 [%- endif %]

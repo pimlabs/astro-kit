@@ -1,0 +1,316 @@
+// Ticks in the list of articles, and a bar that gives the ticked ones another status or
+// category: the question before it saves, and what came of it. The saving: bulk-save.ts.
+//
+//   import { allowBulkEdit } from './src/kit/admin-bulk-edit';
+//   allowBulkEdit();   in keystatic.config.ts
+import { createElement as h, useEffect, useRef, useState } from 'react';
+import { articleList } from './admin-article-list';
+import { cloudFiles, localFiles } from './admin-files';
+import { type ArticleRow, type ArticleRowState, stateOf } from './article-rows';
+import { ARTICLE_STATUSES } from './blog';
+import { type Change, changeArticles, type Reason, type Result, type Skipped, type Undo, undoChange } from './bulk-save';
+
+export interface BulkTexts {
+  choose: string;
+  stopChoosing: string;
+  chooseAll: string;
+  chooseOne(title: string): string;
+  /** On an article that cannot be ticked. */
+  openFirst: string;
+  hint: string;
+  chosen(articles: number): string;
+  status: string;
+  category: string;
+  unchanged: string;
+  review: string;
+  clear: string;
+  question(articles: number): string;
+  nothingToDo: string;
+  list: string;
+  noCategory: string;
+  alreadySo: string;
+  /** What a change means for the site, above the list of articles. */
+  effects: { published: string; draft: string; archived: string; category(name: string): string };
+  onMain: string;
+  onBranch(branch: string): string;
+  canUndo: string;
+  cancel: string;
+  save(articles: number): string;
+  saving: string;
+  saved(articles: number): string;
+  siteLater: string;
+  previewLater: string;
+  undo: string;
+  undoing: string;
+  undone(articles: number): string;
+  close: string;
+  skipped(articles: number): string;
+  why: Record<Reason, string>;
+  /** Each starts after `safe`, but not `unsure`. */
+  problems: { safe: string; unsure: string; signedOut: string; busy: string; noCategory: string; refused(detail: string): string };
+}
+
+const many = (count: number) => `${count} ${count === 1 ? 'article' : 'articles'}`;
+
+const TEXTS: BulkTexts = {
+  choose: 'Choose several',
+  stopChoosing: 'Stop choosing',
+  chooseAll: 'Choose every article in this list',
+  chooseOne: (title) => `Choose ${title}`,
+  openFirst: 'Open this article first and complete it.',
+  hint: 'Tick articles in the list',
+  chosen: (articles) => `${many(articles)} chosen`,
+  status: 'New status',
+  category: 'New category',
+  unchanged: 'No change',
+  review: 'Review the change',
+  clear: 'Clear the choice',
+  question: (articles) => `Change ${many(articles)}?`,
+  nothingToDo: 'Nothing to change',
+  list: 'The chosen articles',
+  noCategory: 'No category',
+  alreadySo: 'Already so',
+  effects: {
+    published: 'The articles go on the site. One with a publish date in the future appears on that day.',
+    draft: 'The articles leave the site, and links to them stop working.',
+    archived: 'The articles leave the site, and links to them stop working. Ask a developer first about an article that people find in search results.',
+    category: (name) => `The category becomes ${name}. The addresses of the articles stay the same.`,
+  },
+  onMain: 'Saved as one change. The site follows in a few minutes.',
+  onBranch: (branch) => `Saved as one change on the branch ${branch}, so the site does not change yet.`,
+  canUndo: 'You can take it back on this page afterwards, until you close this tab.',
+  cancel: 'Cancel',
+  save: (articles) => `Change ${many(articles)}`,
+  saving: 'Saving...',
+  saved: (articles) => `${many(articles)} changed.`,
+  siteLater: 'The site follows in a few minutes.',
+  previewLater: 'The preview of this branch follows in a few minutes.',
+  undo: 'Take this change back',
+  undoing: 'Taking it back...',
+  undone: (articles) => `${many(articles)} put back as before.`,
+  close: 'Close',
+  skipped: (articles) => `${many(articles)} left as they were:`,
+  why: {
+    gone: 'deleted, or its slug was changed',
+    unreadable: 'its file has to be changed in its own form',
+    changed: 'somebody else has just changed it',
+    undated: 'it has no publish date yet',
+    same: 'already so',
+  },
+  problems: {
+    safe: 'Nothing has changed.',
+    unsure: 'The server did not answer, so it may have been saved. Reload this page and look at the list before you try again.',
+    signedOut: 'Your login has expired. Reload this page to sign in again.',
+    busy: 'Somebody else is saving. Try again in a moment.',
+    noCategory: 'That category no longer exists.',
+    refused: (detail) => `The save was refused (${detail}). Try again, or change the articles one by one.`,
+  },
+};
+
+// Read when somebody saves: the build and the checks load this file too.
+const files = () => (import.meta.env.DEV ? localFiles() : cloudFiles(import.meta.env.PUBLIC_KEYSTATIC_CLOUD_PROJECT || ''));
+
+/** The branch in the address of a page of the admin. `bun run dev` has none. */
+const branchOf = (base: string) => decodeURIComponent(/\/branch\/([^/]+)/.exec(base)?.[1] ?? '');
+
+/** Not one that its own form refuses. */
+const isChoosable = (article: ArticleRow): boolean => !article.isUnreadable && article.title !== '';
+
+/** What came of the last change. It outlives the reload that shows the new list, in this tab only. */
+const KEPT = 'admin-bulk-change';
+interface Kept {
+  base: string;
+  text: string;
+  skipped: Skipped[];
+  undo?: Undo;
+}
+const readKept = (base: string): Kept | null => {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? 'null') as Kept | null;
+    return kept?.base === base ? kept : null;
+  } catch {
+    return null;
+  }
+};
+const keep = (kept: Kept | null) => {
+  try {
+    if (kept) sessionStorage.setItem(KEPT, JSON.stringify(kept));
+    else sessionStorage.removeItem(KEPT);
+  } catch {
+    // Without storage there is no note and no undo after the reload; the change is saved.
+  }
+};
+
+/** What to tell when it was not saved. */
+function problemOf(result: Exclude<Result, { kind: 'saved' }>, { problems, why, skipped }: BulkTexts): string {
+  if (result.kind === 'unsure') return problems.unsure;
+  if (result.kind === 'nothing') return `${problems.safe} ${skipped(result.skipped.length)} ${[...new Set(result.skipped.map((one) => why[one.why]))].join(', ')}.`;
+  const reasons = { 'signed-out': problems.signedOut, busy: problems.busy, 'no-category': problems.noCategory, error: problems.refused(result.detail) };
+  return `${problems.safe} ${reasons[result.why]}`;
+}
+
+/** Shows the list as it is on the branch now. */
+const reload = () => window.location.reload();
+
+/** What the last change did, with the way back. */
+const Notice = ({ base, titleOf, texts }: { base: string; titleOf: (slug: string) => string; texts: BulkTexts }) => {
+  const [kept, setKept] = useState(() => readKept(base));
+  const [isBusy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  if (!kept) return null;
+  const { undo, skipped, text } = kept;
+  const takeBack = async () => {
+    if (!undo) return;
+    setBusy(true);
+    setProblem('');
+    const result = await undoChange(files(), undo);
+    if (result.kind === 'saved') {
+      keep({ base, text: texts.undone(result.saved.length), skipped: result.skipped });
+      return reload();
+    }
+    setBusy(false);
+    setProblem(problemOf(result, texts));
+  };
+  const close = () => {
+    keep(null);
+    setKept(null);
+  };
+  const later = import.meta.env.DEV ? '' : ` ${branchOf(base).startsWith('content/') ? texts.previewLater : texts.siteLater}`;
+  return h(
+    'div',
+    { className: 'admin-bulk admin-bulk-notice' },
+    h('p', { role: 'status' }, h('strong', null, text), later),
+    undo && h('button', { type: 'button', className: 'admin-button', disabled: isBusy, onClick: takeBack }, isBusy ? texts.undoing : texts.undo),
+    h('button', { type: 'button', className: 'admin-button', disabled: isBusy, onClick: close }, texts.close),
+    problem && h('p', { className: 'admin-bulk-wide', role: 'alert' }, problem),
+    skipped.length > 0 &&
+      h(
+        'div',
+        { className: 'admin-bulk-wide' },
+        h('p', null, texts.skipped(skipped.length)),
+        h('ul', null, skipped.map(({ slug, why }) => h('li', { key: slug }, `${titleOf(slug)} (${texts.why[why]})`)))
+      )
+  );
+};
+
+export interface BulkBarProps {
+  base: string;
+  chosen: readonly ArticleRow[];
+  /** Key and name. */
+  categories: [string, string][];
+  /** Today, in the time zone of the site. */
+  day: string;
+  states: Record<ArticleRowState, string>;
+  texts: BulkTexts;
+  onClear: () => void;
+}
+
+const Field = ({ label, value, none, options, onChange }: { label: string; value: string; none: string; options: [string, string][]; onChange: (value: string) => void }) =>
+  h(
+    'label',
+    null,
+    h('span', null, label),
+    h(
+      'select',
+      { value, onChange: (event: { target: HTMLSelectElement }) => onChange(event.target.value) },
+      h('option', { value: '' }, none),
+      options.map(([key, name]) => h('option', { key, value: key }, name))
+    )
+  );
+
+const Bar = (props: BulkBarProps) => {
+  const { chosen, categories, texts, onClear } = props;
+  const [change, setChange] = useState<Change>({});
+  const [isAsking, setAsking] = useState(false);
+  const isReady = chosen.length > 0 && Boolean(change.status || change.category);
+  return h(
+    'div',
+    { className: 'admin-bulk' },
+    h('p', { role: 'status' }, h('strong', null, chosen.length === 0 ? texts.hint : texts.chosen(chosen.length))),
+    h(Field, {
+      label: texts.status,
+      value: change.status ?? '',
+      none: texts.unchanged,
+      options: ARTICLE_STATUSES.map(({ value, label }): [string, string] => [value, label]),
+      onChange: (status) => setChange({ ...change, status }),
+    }),
+    categories.length > 0 &&
+      h(Field, { label: texts.category, value: change.category ?? '', none: texts.unchanged, options: categories, onChange: (category) => setChange({ ...change, category }) }),
+    h('button', { type: 'button', className: 'admin-button', disabled: !isReady, onClick: () => setAsking(true) }, texts.review),
+    chosen.length > 0 && h('button', { type: 'button', className: 'admin-button', onClick: onClear }, texts.clear),
+    isAsking && h(Question, { ...props, change, onClose: () => setAsking(false) })
+  );
+};
+
+/** Names every article and what happens to it. Nothing is saved before the answer. */
+const Question = ({ base, chosen, categories, change, day, states, texts, onClose }: BulkBarProps & { change: Change; onClose: () => void }) => {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [isBusy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  useEffect(() => dialog.current?.showModal(), []);
+
+  const branch = branchOf(base);
+  const nameOf = (key: string) => categories.find(([other]) => other === key)?.[1] ?? key;
+  const rows = chosen.map((article) => {
+    const steps: string[] = [];
+    const isUndated = change.status === 'published' && !article.publishDate;
+    if (change.status && change.status !== (article.status ?? 'draft')) {
+      steps.push(`${states[stateOf(article, day)]} \u2192 ${states[stateOf({ ...article, status: change.status }, day)]}`);
+    }
+    if (change.category && change.category !== article.category) {
+      steps.push(`${article.category ? nameOf(article.category) : texts.noCategory} \u2192 ${nameOf(change.category)}`);
+    }
+    return { slug: article.slug, title: article.title, steps: isUndated ? [] : steps, note: isUndated ? texts.why.undated : texts.alreadySo };
+  });
+  const count = rows.filter(({ steps }) => steps.length > 0).length;
+  const effects = [
+    change.status ? (texts.effects[change.status as 'published' | 'draft' | 'archived'] ?? '') : '',
+    change.category ? texts.effects.category(nameOf(change.category)) : '',
+  ].filter(Boolean);
+
+  const save = async () => {
+    setBusy(true);
+    setProblem('');
+    const result = await changeArticles(files(), branch, chosen, change);
+    if (result.kind === 'saved') {
+      // `bun run dev` cannot read the files from before; there, git on this computer can.
+      keep({ base, text: texts.saved(result.saved.length), skipped: result.skipped, undo: import.meta.env.DEV ? undefined : result.undo });
+      return reload();
+    }
+    setBusy(false);
+    setProblem(problemOf(result, texts));
+  };
+
+  return h(
+    'dialog',
+    {
+      ref: dialog,
+      className: 'admin-bulk-question',
+      'aria-labelledby': 'admin-bulk-title',
+      onCancel: (event: { preventDefault: () => void }) => isBusy && event.preventDefault(),
+      onClose,
+    },
+    h('h2', { id: 'admin-bulk-title' }, count > 0 ? texts.question(count) : texts.nothingToDo),
+    ...effects.map((effect) => h('p', { key: effect }, effect)),
+    h(
+      'ul',
+      { tabIndex: 0, 'aria-label': texts.list },
+      rows.map(({ slug, title, steps, note }) =>
+        h('li', { key: slug, className: steps.length === 0 ? 'admin-bulk-skipped' : undefined }, h('span', null, title), h('span', null, steps.length > 0 ? steps.map((step) => h('span', { key: step }, step)) : note))
+      )
+    ),
+    h('p', { className: 'admin-note' }, branch.startsWith('content/') ? texts.onBranch(branch) : texts.onMain, !import.meta.env.DEV && ` ${texts.canUndo}`),
+    problem && h('p', { role: 'alert' }, problem),
+    h(
+      'div',
+      { className: 'admin-bulk-actions' },
+      h('button', { type: 'button', className: 'admin-button', disabled: isBusy, onClick: () => dialog.current?.close() }, texts.cancel),
+      count > 0 && h('button', { type: 'button', className: 'admin-button admin-button-main', disabled: isBusy, onClick: save }, isBusy ? texts.saving : texts.save(count))
+    )
+  );
+};
+
+/** Lets an editor change many articles at once, in the list of `withArticleList()`. */
+export function allowBulkEdit(texts: BulkTexts = TEXTS): void {
+  articleList.bulk = { isChoosable, Bar, Notice, texts };
+}

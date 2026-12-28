@@ -1,0 +1,154 @@
+// Reads and saves files of the repository from the browser of an editor who has signed
+// in, for a change that Keystatic has no screen for. The one place in the kit that relies
+// on how Keystatic talks to its server, which is not a documented API: the addresses, where
+// the login is kept and the stored queries. scripts/check-admin.mjs compares these with the
+// installed @keystatic/core, so a version that changes them does not get into a release.
+//
+// Where the server refuses, nothing is saved. There is no second way in.
+
+/** The version of @keystatic/core that the stored queries below were read from. */
+export const KEYSTATIC_VERSION = '0.6.10';
+/** Keystatic Cloud answers only the queries of Keystatic itself, named by the SHA-256 of their text. */
+export const QUERIES = {
+  CloudAppShell: '57956a6dd99ecb282d4863edbd7638cdfd138da8f98b721ffe98fa26cd79ea2b',
+  CreateCommit: '8ba2a8aba30b21120c2339fad87e97fca51bdebf8d24ab2a2313f04962908829',
+};
+export const CLOUD = 'https://api.keystatic.cloud';
+export const LOGIN = 'keystatic-cloud-access-token';
+
+export interface Snapshot {
+  /** The commit it is of. */
+  id: string;
+  branch: string;
+  repo: string;
+  /** Path to the SHA-1 of git, which names the exact content. */
+  files: ReadonlyMap<string, string>;
+}
+export interface Addition {
+  path: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+export interface AdminFiles {
+  look(branch: string): Promise<Snapshot>;
+  read(sha: string, path: string): Promise<Uint8Array<ArrayBuffer>>;
+  /** All or nothing, as one commit. 'moved' when the branch is no longer at the snapshot. */
+  save(at: Snapshot, message: string, additions: readonly Addition[]): Promise<'saved' | 'moved'>;
+}
+
+/** The login is gone or too old. */
+export class SignedOut extends Error {}
+/** No answer to a save, so it may have been done. */
+export class NoAnswer extends Error {}
+
+const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** The name git gives to a file with this content. */
+export async function gitSha(bytes: Uint8Array): Promise<string> {
+  const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
+  const all = new Uint8Array(head.length + bytes.length);
+  all.set(head);
+  all.set(bytes, head.length);
+  return hex(await crypto.subtle.digest('SHA-1', all));
+}
+
+const base64 = (bytes: Uint8Array) => {
+  let text = '';
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return btoa(text);
+};
+
+async function ok(response: Response): Promise<Response> {
+  if (response.status === 401) throw new SignedOut();
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response;
+}
+
+async function whole(response: Response, sha: string) {
+  const bytes = new Uint8Array(await (await ok(response)).arrayBuffer());
+  if ((await gitSha(bytes)) !== sha) throw new Error('A file did not arrive whole.');
+  return bytes;
+}
+
+interface Answer {
+  data?: any;
+  errors?: { type?: string; message?: string }[];
+}
+
+/** The deployed admin: Keystatic Cloud, which commits to GitHub in the name of the editor. */
+export function cloudFiles(project: string): AdminFiles {
+  const headers = () => {
+    let login: { token?: string; project?: string; validUntil?: number | string } | null = null;
+    try {
+      login = JSON.parse(localStorage.getItem(LOGIN) ?? 'null');
+    } catch {
+      // As good as none.
+    }
+    if (!login?.token || login.project !== project || !(new Date(login.validUntil ?? 0) > new Date())) throw new SignedOut();
+    return { Authorization: `Bearer ${login.token}`, 'x-keystatic-version': KEYSTATIC_VERSION };
+  };
+  const ask = (operationName: keyof typeof QUERIES, variables: unknown) =>
+    fetch(`${CLOUD}/v1/github/graphql`, {
+      method: 'POST',
+      headers: { ...headers(), 'content-type': 'application/json' },
+      body: JSON.stringify({ operationName, variables, extensions: { persistedQuery: { version: 1, sha256Hash: QUERIES[operationName] } } }),
+    });
+  const problem = (answer: Answer) => new Error(answer.errors?.[0]?.message ?? 'Keystatic Cloud gave no answer that is known here.');
+
+  return {
+    async look(branch) {
+      // The server fills in the repository of the project.
+      const answer: Answer = await (await ok(await ask('CloudAppShell', { owner: 'repo-owner', name: 'repo-name' }))).json();
+      const repo = answer.data?.repository;
+      const ref = repo?.refs?.nodes?.find((node: { name: string }) => node.name === branch);
+      if (!ref) throw answer.errors ? problem(answer) : new Error(`No branch ${branch}`);
+      const { tree } = await (await ok(await fetch(`${CLOUD}/v1/github/trees/${ref.target.tree.oid}`, { headers: headers() }))).json();
+      return {
+        id: ref.target.oid,
+        branch,
+        repo: `${repo.owner.login}/${repo.name}`,
+        files: new Map(tree.map(({ path, sha }: { path: string; sha: string }) => [path, sha])),
+      };
+    },
+    read: async (sha) =>
+      whole(await fetch(`${CLOUD}/v1/github/blob/${sha}`, { headers: { ...headers(), Accept: 'application/vnd.github.raw' } }), sha),
+    async save(at, message, additions) {
+      const input = {
+        branch: { branchName: at.branch, repositoryNameWithOwner: at.repo },
+        expectedHeadOid: at.id,
+        message: { headline: message },
+        fileChanges: { additions: additions.map(({ path, bytes }) => ({ path, contents: base64(bytes) })), deletions: [] },
+      };
+      // Outside the try: without a login nothing is sent.
+      headers();
+      let answer: Answer;
+      try {
+        const response = await ask('CreateCommit', { input });
+        if (response.status >= 500) throw new Error(`HTTP ${response.status}`);
+        answer = await (await ok(response)).json();
+      } catch (error) {
+        if (error instanceof SignedOut || /^HTTP 4/.test(String((error as Error).message))) throw error;
+        throw new NoAnswer(String((error as Error).message));
+      }
+      if (answer.data?.createCommitOnBranch?.ref?.target?.oid) return 'saved';
+      if (answer.errors?.[0]?.type === 'STALE_DATA') return 'moved';
+      throw problem(answer);
+    },
+  };
+}
+
+/** `bun run dev`: the files on disk, through keystatic-api.ts. No commit is made. */
+export function localFiles(): AdminFiles {
+  const headers = { 'no-cors': '1' };
+  return {
+    async look(branch) {
+      const tree: { path: string; sha: string }[] = await (await ok(await fetch('/api/keystatic/tree', { headers }))).json();
+      return { id: '', branch, repo: '', files: new Map(tree.map(({ path, sha }) => [path, sha])) };
+    },
+    read: async (sha, path) => whole(await fetch(`/api/keystatic/blob/${sha}/${path}`, { headers }), sha),
+    async save(_at, _message, additions) {
+      const body = JSON.stringify({ additions: additions.map(({ path, bytes }) => ({ path, contents: base64(bytes) })), deletions: [] });
+      await ok(await fetch('/api/keystatic/update', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body }));
+      return 'saved';
+    },
+  };
+}

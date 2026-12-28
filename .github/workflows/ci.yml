@@ -50,7 +50,7 @@ jobs:
           - name: intake-rebuild
             sets: "--set intake=rebuild --set legacy_url=https://www.example.com"
           - name: blog
-            sets: "--set use_blog=true --set use_widgets=true"
+            sets: "--set use_blog=true --set use_widgets=true --set use_bulk_edit=true"
           - name: blog-no-admin
             sets: "--set use_blog=true --set use_keystatic=false --set use_analytics=false --set language=id"
     name: starter (${{ matrix.name }})
@@ -167,6 +167,8 @@ jobs:
           must_fail posts 'the list does not know the status of'
           sed -i "s/HEADING_NODE = 'heading'/HEADING_NODE = 'other'/" src/kit/keystatic-screen.ts
           must_fail posts 'the outline has 0 headings and the text 1'
+          sed -i "s/CreateCommit: '8/CreateCommit: '0/" src/kit/admin-files.ts
+          must_fail posts 'the query CreateCommit has changed'
           cp -r "$RUNNER_TEMP/kit-files/." src/kit/
       # Each part of the kit throws while it draws. Keystatic's own screens must still open.
       - name: Open every screen with the parts of the kit broken

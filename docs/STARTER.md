@@ -163,6 +163,16 @@ form.
   `keystatic/sections.ts` and `src/components/ArticleSection.astro`. Before a block is taken away,
   remove its tags from the articles, or the admin refuses to open them.
 
+### Many articles at once (`use_bulk_edit`)
+
+Off by default, because Keystatic has no official way to save many entries and this has only been
+tried against a stand-in for Keystatic Cloud. The kit makes the calls that Keystatic itself makes, with
+the login of the editor, all of them in `src/kit/admin-files.ts`. `check-admin.mjs` compares them with
+the installed package, so a version of Keystatic that changes them does not get into a release. The
+save replaces the lines `status` and `category` and leaves every other byte. It reads each file again
+first, and leaves an article that changed since the list was opened. On a rebuilt site, archiving an
+article from the old site needs a redirect first, here as in its own form.
+
 ### Widgets (`use_widgets`)
 
 Off by default: a small site changes its footer once, in code. On, `src/data/widgets.json` holds the
@@ -449,6 +459,7 @@ they need is manual, and small by design:
 | `use_web3forms` | forms rule | Add the island, `forms.ts`, React, and the form block in `contact.astro` |
 | `use_whatsapp` | none, only the doctor check | Copy `src/data/whatsapp.json`, `src/lib/whatsapp*.ts` and `src/components/WhatsApp*.astro` from a scratch `astro-kit new --set use_whatsapp=true`, then the lines that name WhatsApp in Layout, `contact.astro`, `ui.ts`, `Button.astro` (`popovertarget`), the Keystatic config and the event catalogue |
 | `use_blog` | `src/kit/blog.ts`, `src/kit/article-sections.ts`, `src/kit/unused-originals.mjs`; with the admin also `src/kit/admin-article.ts`, `admin-sections.ts`, `admin-dashboard.ts`, `admin-article-list.ts`, `article-reader.ts`, `article-rows.ts`, `admin-panel.ts`, `photo-library.ts`, `admin-data.ts` and `article-order.mjs` | First bring `seo.ts`, `schema.ts`, `share-image.ts`, `Seo.astro`, `Breadcrumbs.astro` and the `crumbs` prop of Layout up to v0.13.0, as its entry in the CHANGELOG says: the blog reads `editableSeo`, `metaDescription` and `machineDate` from them. In a `share-image.ts` of v0.13.0, also add `layout: 'none'` to its `getImage()` call: the blog's `image.layout` reaches it, and `check-dist-assets.mjs` then fails on the extra files. Then copy `src/lib/articles.ts`, `src/pages/blog/`, `src/pages/admin-data/`, `src/components/Article*.astro`, `ContactBox.astro`, `Prose.astro`, `keystatic/sections.ts` and `keystatic/groups/blog.ts` from a scratch `astro-kit new --set use_blog=true`, then the lines that name the blog in `content.config.ts`, `seo.ts`, `nav.ts`, `ui.ts`, `robots.txt.ts`, `astro.config.mjs`, the Keystatic config and its menu icons. Set `daily_rebuild` and add the `/blog/` line to `lastmod_routes` yourself: recorded answers do not change |
+| `use_bulk_edit` | `src/kit/admin-bulk-edit.ts`, `bulk-save.ts`, `admin-files.ts` | Import `allowBulkEdit` from `./src/kit/admin-bulk-edit` in `keystatic.config.ts` and call it at the end. The list of articles needs `withArticleList()` |
 | `use_widgets` | none | From a scratch `astro-kit new` with the same answers and `--set use_widgets=true`, copy `src/data/widgets.json`, `src/lib/widgets.ts`, `keystatic/groups/widgets.ts`, and `Footer.astro`, `FooterBlock.astro` and `ContactDetails.astro` from `src/components/`; with a blog also `ArticleSidebar.astro`, `ContactBox.astro` and the lines about `blocks` in `src/pages/blog/[slug].astro`. Add `latest` to `UI.blog` with a blog, then the lines that name the widgets in the Keystatic config and its menu icons |
 | `use_claude_cloud` | setup script, cloud guide | Add the `SessionStart` hook to `.claude/settings.json` |
 | `intake` | both gate scripts, `intake.md` rule, the CI steps in `deploy.yml` | Copy `spec/` (and `audit/` for a rebuild) from a scratch `astro-kit new --set intake=...`, add the `check:spec`, `check:parity` and `gate` scripts, see [INTAKE.md](INTAKE.md#9-turning-intake-on-later) |
