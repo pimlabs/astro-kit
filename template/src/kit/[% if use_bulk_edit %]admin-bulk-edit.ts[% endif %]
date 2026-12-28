@@ -3,7 +3,7 @@
 //
 //   import { allowBulkEdit } from './src/kit/admin-bulk-edit';
 //   allowBulkEdit();   in keystatic.config.ts
-import { createElement as h, useEffect, useRef, useState } from 'react';
+import { createElement as h, Fragment, useEffect, useRef, useState } from 'react';
 import { articleList } from './admin-article-list';
 import { cloudFiles, localFiles } from './admin-files';
 import { type ArticleRow, type ArticleRowState, stateOf } from './article-rows';
@@ -93,7 +93,7 @@ const TEXTS: BulkTexts = {
   why: {
     gone: 'deleted, or its slug was changed',
     unreadable: 'its file has to be changed in its own form',
-    changed: 'somebody else has just changed it',
+    changed: 'it was changed in the meantime',
     undated: 'it has no publish date yet',
     same: 'already so',
   },
@@ -116,30 +116,32 @@ const branchOf = (base: string) => decodeURIComponent(/\/branch\/([^/]+)/.exec(b
 /** Not one that its own form refuses. */
 const isChoosable = (article: ArticleRow): boolean => !article.isUnreadable && article.title !== '';
 
-/** What came of the last change. It outlives the reload that shows the new list, in this tab only. */
+/** What came of each change, the newest first. It outlives the reload that shows the new list, in this tab only. */
 const KEPT = 'admin-bulk-change';
 interface Kept {
+  id: string;
   base: string;
   text: string;
   skipped: Skipped[];
   undo?: Undo;
 }
-const readKept = (base: string): Kept | null => {
+const readKept = (): Kept[] => {
   try {
-    const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? 'null') as Kept | null;
-    return kept?.base === base ? kept : null;
+    const kept: unknown = JSON.parse(sessionStorage.getItem(KEPT) ?? '[]');
+    return Array.isArray(kept) ? kept : [];
   } catch {
-    return null;
+    return [];
   }
 };
-const keep = (kept: Kept | null) => {
+const writeKept = (kept: Kept[]) => {
   try {
-    if (kept) sessionStorage.setItem(KEPT, JSON.stringify(kept));
-    else sessionStorage.removeItem(KEPT);
+    sessionStorage.setItem(KEPT, JSON.stringify(kept));
   } catch {
-    // Without storage there is no note and no undo after the reload; the change is saved.
+    // Full: the oldest goes. Without storage there is no note and no undo after the reload; the change is saved.
+    if (kept.length > 1) writeKept(kept.slice(0, -1));
   }
 };
+const keep = (kept: Omit<Kept, 'id'>) => writeKept([{ ...kept, id: crypto.randomUUID() }, ...readKept()]);
 
 /** What to tell when it was not saved. */
 function problemOf(result: Exclude<Result, { kind: 'saved' }>, { problems, why, skipped }: BulkTexts): string {
@@ -152,12 +154,25 @@ function problemOf(result: Exclude<Result, { kind: 'saved' }>, { problems, why, 
 /** Shows the list as it is on the branch now. */
 const reload = () => window.location.reload();
 
-/** What the last change did, with the way back. */
-const Notice = ({ base, titleOf, texts }: { base: string; titleOf: (slug: string) => string; texts: BulkTexts }) => {
-  const [kept, setKept] = useState(() => readKept(base));
+interface NoticeProps {
+  base: string;
+  titleOf: (slug: string) => string;
+  texts: BulkTexts;
+}
+
+/** What each change on this branch did, with the way back. */
+const Notice = (props: NoticeProps) => {
+  const [kept, setKept] = useState(readKept);
+  const close = (id: string) => {
+    writeKept(readKept().filter((one) => one.id !== id));
+    setKept(readKept());
+  };
+  return h(Fragment, null, kept.filter(({ base }) => base === props.base).map((one) => h(OneNotice, { ...props, key: one.id, kept: one, onClose: () => close(one.id) })));
+};
+
+const OneNotice = ({ base, titleOf, texts, kept, onClose }: NoticeProps & { kept: Kept; onClose: () => void }) => {
   const [isBusy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  if (!kept) return null;
   const { undo, skipped, text } = kept;
   const takeBack = async () => {
     if (!undo) return;
@@ -165,23 +180,24 @@ const Notice = ({ base, titleOf, texts }: { base: string; titleOf: (slug: string
     setProblem('');
     const result = await undoChange(files(), undo);
     if (result.kind === 'saved') {
-      keep({ base, text: texts.undone(result.saved.length), skipped: result.skipped });
+      // An article that a later change has touched can still go back, once that one is taken back.
+      const left = undo.files.filter(({ path }) => result.skipped.some(({ slug, why }) => why === 'changed' && path.endsWith(`/${slug}.md`)));
+      const done: Kept = { ...kept, text: texts.undone(result.saved.length), skipped: result.skipped, undo: left.length > 0 ? { ...undo, files: left } : undefined };
+      writeKept(readKept().map((one) => (one.id === kept.id ? done : one)));
       return reload();
     }
     setBusy(false);
     setProblem(problemOf(result, texts));
   };
-  const close = () => {
-    keep(null);
-    setKept(null);
-  };
-  const later = import.meta.env.DEV ? '' : ` ${branchOf(base).startsWith('content/') ? texts.previewLater : texts.siteLater}`;
+  const branch = branchOf(base);
+  // deploy.yml builds these two and no other branch.
+  const later = branch === 'main' ? ` ${texts.siteLater}` : branch.startsWith('content/') ? ` ${texts.previewLater}` : '';
   return h(
     'div',
     { className: 'admin-bulk admin-bulk-notice' },
     h('p', { role: 'status' }, h('strong', null, text), later),
     undo && h('button', { type: 'button', className: 'admin-button', disabled: isBusy, onClick: takeBack }, isBusy ? texts.undoing : texts.undo),
-    h('button', { type: 'button', className: 'admin-button', disabled: isBusy, onClick: close }, texts.close),
+    h('button', { type: 'button', className: 'admin-button', disabled: isBusy, onClick: onClose }, texts.close),
     problem && h('p', { className: 'admin-bulk-wide', role: 'alert' }, problem),
     skipped.length > 0 &&
       h(
@@ -288,7 +304,8 @@ const Question = ({ base, chosen, categories, change, day, states, texts, onClos
       className: 'admin-bulk-question',
       'aria-labelledby': 'admin-bulk-title',
       onCancel: (event: { preventDefault: () => void }) => isBusy && event.preventDefault(),
-      onClose,
+      // The browser lets a second Escape through. What came of the save has to be seen.
+      onClose: () => (isBusy ? dialog.current?.showModal() : onClose()),
     },
     h('h2', { id: 'admin-bulk-title' }, count > 0 ? texts.question(count) : texts.nothingToDo),
     ...effects.map((effect) => h('p', { key: effect }, effect)),
@@ -299,7 +316,7 @@ const Question = ({ base, chosen, categories, change, day, states, texts, onClos
         h('li', { key: slug, className: steps.length === 0 ? 'admin-bulk-skipped' : undefined }, h('span', null, title), h('span', null, steps.length > 0 ? steps.map((step) => h('span', { key: step }, step)) : note))
       )
     ),
-    h('p', { className: 'admin-note' }, branch.startsWith('content/') ? texts.onBranch(branch) : texts.onMain, !import.meta.env.DEV && ` ${texts.canUndo}`),
+    count > 0 && h('p', { className: 'admin-note' }, branch && branch !== 'main' ? texts.onBranch(branch) : texts.onMain, !import.meta.env.DEV && ` ${texts.canUndo}`),
     problem && h('p', { role: 'alert' }, problem),
     h(
       'div',

@@ -41,13 +41,23 @@ interface Line {
   to: number;
 }
 
+/** Where the `---` after the frontmatter begins. Zero for one that is written in another way, such as with a space behind it. */
+const endOf = (text: string) => {
+  const upTo = /^---\n[\s\S]*?\n(?=---)/.exec(text)?.[0].length ?? 0;
+  return /^---(?:\n|$)/.test(text.slice(upTo)) ? upTo : 0;
+};
+
+/** A slug such as `2026`, `2026-01-02` or `true` is a number, a date or a yes to YAML, unless it is in quotes. */
+const quoted = (value: string) => (/^[a-z]/.test(value) && !/^(?:true|false|null|yes|no|on|off|y|n)$/.test(value) ? value : `'${value}'`);
+
 /**
  * A top-level line of the frontmatter with a plain value (a slug, a status, a date).
  * Null: it is not in the file. 'odd': written in a way this does not touch.
  */
 export function findLine(text: string, key: string): Line | null | 'odd' {
-  const end = /^---\n[\s\S]*?\n(?=---(?:\n|$))/.exec(text)?.[0].length;
-  if (!end) return 'odd';
+  const end = endOf(text);
+  // A key in quotes is one that the search below does not see.
+  if (!end || new RegExp(`^["']${key}["'][ \\t]*:`, 'm').test(text.slice(0, end))) return 'odd';
   const [match, second] = [...text.slice(0, end).matchAll(new RegExp(`^${key}[ \\t]*:(.*)\\n`, 'gm'))];
   if (!match) return null;
   const value = /^[ \t]*(?:"([\w-]*)"|'([\w-]*)'|([\w-]*))[ \t]*$/.exec(match[1] ?? '');
@@ -61,9 +71,9 @@ export function findLine(text: string, key: string): Line | null | 'odd' {
 export function setLine(text: string, key: string, value: string): string | null {
   const line = findLine(text, key);
   if (line === 'odd') return null;
-  const at = /^---\n[\s\S]*?\n(?=---(?:\n|$))/.exec(text)![0].length;
+  const at = endOf(text);
   const { from, to } = line ?? { from: at, to: at };
-  return `${text.slice(0, from)}${key}: ${value}\n${text.slice(to)}`;
+  return `${text.slice(0, from)}${key}: ${quoted(value)}\n${text.slice(to)}`;
 }
 
 /** The new text of an article, or why it is left as it is. */

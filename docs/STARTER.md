@@ -173,6 +173,9 @@ save replaces the lines `status` and `category` and leaves every other byte. It 
 first, and leaves an article that changed since the list was opened. On a rebuilt site, archiving an
 article from the old site needs a redirect first, here as in its own form.
 
+No check sees a change on Keystatic's server. Then a save is refused, or its outcome is unclear and the
+editor is told to look at the list first. It also needs the branch among the first 100 of the repository.
+
 ### Widgets (`use_widgets`)
 
 Off by default: a small site changes its footer once, in code. On, `src/data/widgets.json` holds the
