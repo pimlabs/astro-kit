@@ -4,6 +4,7 @@
 //
 // Which item gets which icon is the site's own, in keystatic/menu-icons.ts. A
 // site without that file has a menu without icons.
+import { PLACES } from './keystatic-screen';
 
 /** The part of an Iconify set, such as `icons` of `@iconify-json/lucide`, that this reads. */
 interface IconSet {
@@ -12,8 +13,8 @@ interface IconSet {
 }
 
 // An item with no icon of its own keeps the space of one, so the names line up.
-const LAYOUT = `nav li > a:is([href*="/collection/"],[href*="/singleton/"]) > div{display:flex;align-items:center;gap:10px}
-nav li > a:is([href*="/collection/"],[href*="/singleton/"]) > div::before{content:"";flex:none;width:16px;height:16px;background:currentColor;mask:var(--menu-icon,linear-gradient(transparent,transparent)) center/contain no-repeat}`;
+const LAYOUT = `${PLACES.menuItem.selector}{display:flex;align-items:center;gap:10px}
+${PLACES.menuItem.selector}::before{content:"";flex:none;width:16px;height:16px;background:currentColor;mask:var(--menu-icon,linear-gradient(transparent,transparent)) center/contain no-repeat}`;
 
 /** `names` has an icon for each collection and singleton key. A name the set does not have stops the build. */
 export function menuIconStyle(set: IconSet, names: Record<string, string>): string {

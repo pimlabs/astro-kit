@@ -13,6 +13,7 @@ const dir = mkdtempSync(join(tmpdir(), 'astro-kit-admin-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const entry = join(dir, 'admin-menu.ts');
 writeFileSync(entry, files.get('src/kit/admin-menu.ts')?.data ?? '');
+writeFileSync(join(dir, 'keystatic-screen.ts'), files.get('src/kit/keystatic-screen.ts')?.data ?? '');
 
 const set = { icons: { mail: { body: '<path d="M1 1"/>' } }, aliases: { envelope: { parent: 'mail' } } };
 
@@ -52,7 +53,7 @@ async function adminPageIcons(menuIcons: string | null, params?: string) {
     writeFileSync(join(site, path), data);
   };
   if (menuIcons !== null) put('keystatic/menu-icons.ts', menuIcons);
-  put('src/kit/admin-menu.ts', files.get('src/kit/admin-menu.ts')!.data.toString());
+  for (const path of ['src/kit/admin-menu.ts', 'src/kit/keystatic-screen.ts']) put(path, files.get(path)!.data.toString());
   put('node_modules/@iconify-json/lucide/index.js', `export const icons = ${JSON.stringify(set)};`);
 
   const page = files.get('src/pages/keystatic/[...params].astro')!.data.toString();

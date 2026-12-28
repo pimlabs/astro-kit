@@ -249,6 +249,16 @@ What Keystatic has no setting for (headings and links in a form, a character cou
 the menu) is in managed files under `src/kit/`, so one fix after a Keystatic update reaches every
 site. Only the choice of icons is a starter file, `keystatic/menu-icons.ts`.
 
+Those parts hang on places in Keystatic's screen that it does not promise, so three things keep
+an update of Keystatic from breaking an admin:
+
+- The kit decides the version. Dependabot skips `@keystatic/*`, and `check-keystatic-version.mjs`
+  asks a site for the version of its kit release. A security fix therefore waits for a release too.
+- The places stand in one file, `keystatic-screen.ts`. `check-admin.mjs` opens every screen in the
+  kit's CI, uses each part, and names the place that is gone. Keystatic's own API is not wrapped:
+  a layer over it would be a second API to keep up, for a change of CMS that may never come.
+- Each part stands inside `admin-safe.ts`, so one that fails leaves Keystatic's own screen working.
+
 Every optional field that has a pattern starts it with `^$|`, so an empty value
 saves. The default description stops at 160 characters, the limit in
 `check-dist-seo.mjs`. Group modules are never given an explicit return type.

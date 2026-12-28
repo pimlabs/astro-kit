@@ -252,6 +252,15 @@ export const MODULES: Record<string, Record<string, string>> = {
     counted: 'A text field with a character count under it, compared with an ideal length. `after` is text the site adds behind it, counted too. Stored value unchanged.',
     pageLink: 'A `fields.text` that holds a slug (not `fields.slug()`), with a link to that page on the site under it. Stored value unchanged.',
   },
+  'src/kit/admin-safe.ts': {
+    OwnPart: 'Around a part of your own in the admin: when it fails, `fallback` or nothing stands in its place and the rest of the screen stays.',
+    ownInput: "An `Input` of your own for a Keystatic field, with Keystatic's own in its place when it fails.",
+  },
+  'src/kit/keystatic-screen.ts': {
+    at: "The elements at a named place on Keystatic's screen, in the order of the page. The names can change with a version of Keystatic.",
+    showing: 'Notes on a field which element a part of yours adds to the form, so that `check-admin.mjs` looks for it.',
+    reportFailure: 'Writes the failure of a part to the console, where `check-admin.mjs` finds it.',
+  },
   'src/kit/admin-menu.ts': {
     menuIconStyle: 'The style that gives the items of the admin menu their icons. `keystatic/menu-icons.ts` default-exports its result.',
   },
@@ -312,13 +321,14 @@ export const INTERNAL_MODULES: Record<string, string> = {
 export const INTERNAL_EXPORTS: Record<string, string[]> = {
   'scripts/sitemap-lastmod.mjs': ['contentFileForRoute'],
   'src/kit/admin-data.ts': ['matches', 'extensionFor'],
+  'src/kit/keystatic-screen.ts': ['PLACES', 'HOME', 'FAILED'],
   'src/kit/branch-preview.ts': ['previewAlias', 'BranchPreview', 'readPreview'],
   'src/kit/photo.ts': ['Photo', 'PhotoLimits', 'PHOTO_LIMITS', 'megabytes', 'withExtension', 'fitWithin', 'shrinkPhoto'],
   'src/kit/analytics.ts': ['ProviderKey', 'AnalyticsConfig', 'resolveAnalyticsConfig', 'consentVersion', 'CONSENT_STORAGE_KEY', 'CONSENT_MAX_AGE_MS'],
 };
 
 const exportsOf = (text: string) => [
-  ...[...text.matchAll(/^export (?:async )?(?:const|function|interface|type) (\w+)/gm)].map((m) => m[1]),
+  ...[...text.matchAll(/^export (?:async )?(?:const|function|interface|type|class) (\w+)/gm)].map((m) => m[1]),
   ...(/^export default /m.test(text) ? ['default'] : []),
 ];
 
@@ -341,6 +351,8 @@ export function signature(text: string, name: string): string {
   if (fn) return one(fn[1]);
   const face = new RegExp(`^export (interface ${name}[^{]*\\{[\\s\\S]*?^\\})`, 'm').exec(text);
   if (face) return one(face[1]);
+  const cls = new RegExp(`^export (class ${name}[^{]*(?:\\{[^}]*\\}>)?) \\{$`, 'm').exec(text);
+  if (cls) return one(cls[1]);
   return one(new RegExp(`^export ((?:const|type) ${name}\\b[\\s\\S]*?);$`, 'm').exec(text)?.[1] ?? name);
 }
 
@@ -365,6 +377,18 @@ export const SCRIPTS: Record<string, Script> = {
     via: '`bun run check:data`, `deploy.yml`',
     text: "Opens every Keystatic entry through Keystatic's own reader.",
     exits: { 0: 'every entry opens', 1: 'one does not', 2: 'cannot run, or the config declares nothing' },
+  },
+  'scripts/check-keystatic-version.mjs': {
+    usage: 'bun scripts/check-keystatic-version.mjs',
+    via: '`bun run check`',
+    text: 'Compares the versions of Keystatic in `package.json` with the ones this version of the kit was tested with, and prints the command that sets them.',
+    exits: { 0: 'the same', 1: 'another version' },
+  },
+  'scripts/check-admin.mjs': {
+    usage: 'bun scripts/check-admin.mjs [--keystatic-only] [screen...]',
+    via: '`bun run check:admin`, and the CI of the kit',
+    text: "Opens every screen of the admin in Chromium and uses each part the kit adds, without saving. Names the place on Keystatic's screen that is gone. Needs Playwright, which is no dependency of the site. `--keystatic-only` leaves the kit's own parts aside.",
+    exits: { 0: 'every screen is in order', 1: 'at least one is not', 2: 'cannot run' },
   },
   'scripts/check-analytics-events.mjs': {
     usage: 'bun scripts/check-analytics-events.mjs',
@@ -478,6 +502,7 @@ export const branchesInCode = (managed: Map<string, RenderedFile>): string[] =>
 export const READS: Record<string, string> = {
   '.env.example': 'One `NAME=` line per variable. `doctor` checks that `deploy.yml` passes each; the cloud setup copies it to `.env`.',
   'keystatic.config.ts': 'Default-exports the Keystatic config. The admin route, the dev API and the data check import it.',
+  'package.json': '`check-keystatic-version.mjs` reads the two versions of Keystatic.',
   'docs/decisions.md': 'A table whose rows start `| <number> | question | status | answer |`. `url-map.md` cites the numbers, and an answered row can waive a lost head tag. Format: [intake-formats.md](../intake-formats.md#docsdecisionsmd).',
   'public/_redirects': 'Exact rules, one a line. The parity gate reads them; `deploy.yml` asserts `critical_redirects` and the admin fallback.',
   'src/content.config.ts': '`doctor` reports an `image()` field without `.nullish()`.',
@@ -527,6 +552,7 @@ export const PACKAGE_SCRIPTS: Record<string, string> = {
   check: 'Types, then every check that reads source files. A kit update adds new ones.',
   'check:design': 'Styles stay on the design scale, and colour pairs meet their contrast.',
   'check:data': 'Keystatic entries open.',
+  'check:admin': 'Every screen of the admin works, in a real browser. Needs Playwright with Chromium.',
   'check:events': 'The event catalogue matches the code.',
   'check:spec': 'The spec is well formed.',
   'check:parity': 'The URL map and redirects are complete.',

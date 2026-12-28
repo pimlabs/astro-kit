@@ -4,14 +4,13 @@
 //   showDashboard();
 //
 // Keystatic has no place for this, so an element of our own is put above its
-// cards, found by the title of the page. Where an update of Keystatic changes
+// cards (`homeCards` in keystatic-screen.ts). Where an update of Keystatic changes
 // that page, nothing is added and the rest of the admin works.
 import { createElement as h, useEffect, useState } from 'react';
 import { type Root, createRoot } from 'react-dom/client';
 import type { DashboardData } from './admin-data';
-
-/** /keystatic, and /keystatic/branch/<name>. */
-const HOME = /^\/keystatic(\/branch\/[^/]+)?\/?$/;
+import { OwnPart } from './admin-safe';
+import { at, HOME, reportFailure } from './keystatic-screen';
 
 interface DashboardTexts {
   /** How dates are written, such as 'en-GB'. */
@@ -101,7 +100,7 @@ export function showDashboard(texts: DashboardTexts = TEXTS): void {
     const { pathname } = window.location;
     if (!HOME.test(pathname)) return host.remove();
     if (!host.isConnected) {
-      const cards = [...document.querySelectorAll('main:has(#page-title) section')].at(-1)?.parentElement;
+      const cards = at('homeCards').at(-1)?.parentElement;
       if (!cards) return;
       cards.before(host);
     }
@@ -110,8 +109,19 @@ export function showDashboard(texts: DashboardTexts = TEXTS): void {
     if (base === shown) return;
     shown = base;
     root ??= createRoot(host);
-    root.render(h(Dashboard, { texts, base }));
+    const fallback = h('p', { className: 'admin-note' }, texts.failed);
+    root.render(h(OwnPart, { name: 'dashboard', fallback }, h(Dashboard, { texts, base })));
   };
-  new MutationObserver(place).observe(document.body, { childList: true, subtree: true });
-  place();
+  // This runs while the config loads, so an error that got out would leave a blank admin.
+  const tryPlace = () => {
+    try {
+      place();
+    } catch (error) {
+      observer.disconnect();
+      reportFailure('dashboard', error);
+    }
+  };
+  const observer = new MutationObserver(tryPlace);
+  observer.observe(document.body, { childList: true, subtree: true });
+  tryPlace();
 }

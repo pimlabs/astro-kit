@@ -9,6 +9,8 @@
 import { Fragment, type ReactElement, createElement as h, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type LibraryPhoto, extensionFor, matches } from './admin-data';
+import { OwnPart, ownInput } from './admin-safe';
+import { showing } from './keystatic-screen';
 import { type Photo, type PhotoLimits, shrinkPhoto } from './photo';
 
 interface LibraryTexts {
@@ -117,7 +119,9 @@ export function withLibrary<Field extends { Input: (props: never) => ReactElemen
   const Input = field.Input as unknown as (props: InputProps) => ReactElement | null;
   const { limits } = field as { limits?: PhotoLimits };
   const WithLibrary = (props: InputProps) => {
-    const [isOpen, setOpen] = useState(false);
+    // Counts the openings, so that another one is a fresh try. 0 is closed.
+    const [opening, setOpening] = useState(0);
+    const openings = useRef(0);
     // Counts the choices. A field from before the last one may still be making an upload smaller,
     // and that upload must not replace the choice.
     const [choice, setChoice] = useState(0);
@@ -128,15 +132,20 @@ export function withLibrary<Field extends { Input: (props: never) => ReactElemen
     const onPick = (photo: Photo) => {
       setChoice(++latest.current);
       props.onChange(photo);
-      setOpen(false);
+      setOpening(0);
     };
     return h(
       Fragment,
       null,
       h(Input, { ...props, key: choice, onChange: onUpload }),
-      h('button', { type: 'button', className: 'admin-button admin-library-open', onClick: () => setOpen(true) }, texts.open),
-      isOpen && createPortal(h(Library, { texts, limits, onPick, onClose: () => setOpen(false) }), document.body)
+      h('button', { type: 'button', className: 'admin-button admin-library-open', onClick: () => setOpening(++openings.current) }, texts.open),
+      opening > 0 &&
+        h(
+          OwnPart,
+          { key: opening, name: 'photo library', fallback: h('p', { className: 'admin-note admin-note-over', role: 'status' }, texts.photoFailed) },
+          createPortal(h(Library, { texts, limits, onPick, onClose: () => setOpening(0) }), document.body)
+        )
     );
   };
-  return { ...field, Input: WithLibrary } as unknown as Field;
+  return showing({ ...field, Input: ownInput('photo library', WithLibrary, Input) } as unknown as Field, '.admin-library-open');
 }

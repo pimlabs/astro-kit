@@ -65,7 +65,23 @@ stays static. Keystatic Cloud only handles the editor sign-in, not storage.
   text replaces the featured photo in the same folder.
 - `@keystatic/core` below 0.6.10 refuses to create an entry ("This entry has
   been updated since it was opened") when any other commit landed after the admin
-  was opened. `package.json` is the site's own, so raise it there.
+  was opened. `bun run check` names the version to have.
+
+## Version and our own parts
+
+- Never raise `@keystatic/*` by hand. astro-kit opens every screen of the admin with a
+  new version first, and `bun run check` then prints the command for this site.
+  Dependabot leaves it alone for the same reason.
+- Fields, collections, singletons and the reader are Keystatic's own API: use them
+  directly. Anything else on its screen is a place it does not promise. The kit's are in
+  `src/kit/keystatic-screen.ts` and are found through `at()`; never look for one with
+  `document.querySelector` in another file.
+- A part of our own goes inside `OwnPart`, and a field with an `Input` of our own through
+  `ownInput()`, both from `src/kit/admin-safe.ts`. Without that, one error in it removes
+  the whole form.
+- `bun run check:admin` opens every screen in a browser, uses each part and names the
+  place that is gone. Run it after a change in `keystatic/`. It needs Playwright, saves
+  nothing, and tests `astro dev`: the sign-in through Keystatic Cloud is not in it.
 
 ## Schema agreement
 
@@ -183,8 +199,7 @@ offers the photos that are on the site. Both read files the build writes from
 files.** Put nothing in them that the pages do not show: no title of a draft, no person who
 is off the site, and no uploaded file, which can carry the place a photo was taken. They do
 not stand below `/keystatic/`, where the fallback in `public/_redirects` answers with the
-admin instead of the file. After an update of `@keystatic/core`, look whether the numbers
-are still there: Keystatic has no official place for them.
+admin instead of the file.
 
 An editor's mistake must not fail a deploy, so `src/lib/articles.ts` leaves out what
 it cannot show and warns in the build. Keep it that way when a field is added.

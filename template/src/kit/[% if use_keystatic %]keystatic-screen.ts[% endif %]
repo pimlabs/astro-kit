@@ -1,0 +1,49 @@
+// Every place where the kit leans on Keystatic's screen without an official way
+// in. An update of Keystatic may move any of them, so they stand here and nowhere
+// else: a part of ours finds its place through this file, and
+// scripts/check-admin.mjs opens the admin and names the place that is gone.
+//
+// What Keystatic does promise (fields, collections, singletons, the reader) is used
+// directly and is not wrapped here. admin.css cannot read this file: it repeats
+// `group` and `groupLabel`, and a test in the kit keeps the two equal.
+
+/** `selector` finds it. `gives` is what an editor loses without it. */
+export const PLACES = {
+  menuItem: {
+    selector: 'nav li > a:is([href*="/collection/"],[href*="/singleton/"]) > div',
+    gives: 'the icons in the menu',
+  },
+  homeCards: {
+    selector: 'main:has(#page-title) section',
+    gives: 'the numbers on the front page',
+  },
+  group: {
+    selector: 'form [role="group"][aria-labelledby$="-label"]',
+    gives: 'the look of a group of fields',
+  },
+  groupLabel: {
+    selector: 'form [role="group"] > [id$="-label"]',
+    gives: 'the links to the groups of a form',
+  },
+  editorHeading: {
+    selector: '[contenteditable="true"] :is(h1, h2, h3, h4, h5, h6)',
+    gives: 'the links in the outline of a text',
+  },
+} as const;
+
+/** The front page of the admin: /keystatic, and /keystatic/branch/<name>. */
+export const HOME = /^\/keystatic(\/branch\/[^/]+)?\/?$/;
+
+/** The elements at a place, in the order of the page. */
+export const at = (place: keyof typeof PLACES) => [...document.querySelectorAll<HTMLElement>(PLACES[place].selector)];
+
+/** How a failure of a part of ours starts in the console. scripts/check-admin.mjs looks for it. */
+export const FAILED = '[admin] a part of the kit failed:';
+
+export const reportFailure = (part: string, error: unknown) => console.error(FAILED, part, error);
+
+/** Notes on a field what the kit adds to its form, for scripts/check-admin.mjs. Keystatic ignores it. */
+export const showing = <Field extends object>(field: Field, selector: string): Field => ({
+  ...field,
+  shows: [...((field as { shows?: string[] }).shows ?? []), selector],
+});

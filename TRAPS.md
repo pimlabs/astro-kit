@@ -290,6 +290,12 @@ Every trap below builds green and deploys green; the damage shows up later or ne
 - Fix: use `fields.text` with a pattern that needs `https://`, and drop a value without it in the reader, as `src/lib/field-rules.ts` in new sites does.
 - Check: `grep -rnE "fields\.url\(" keystatic keystatic.config.ts 2>/dev/null; grep -rnE "\"url\": *\"[^\"]" src/data 2>/dev/null | grep -vE "\"url\": *\"https?://"`
 
+### keystatic-raised-by-dependabot
+- Symptom: after a merged minor or patch update of `@keystatic/core`, a form in the admin is blank, or a panel or the links of a form are gone.
+- Why it is silent: the build, the types and the data check do not open the admin, and the site itself renders as before. Parts of the kit hang on places in Keystatic's screen that it does not promise, and an error in one of them removed the whole form.
+- Fix: `astro-kit update`. Dependabot then leaves `@keystatic/*` alone, `bun run check` asks for the version the kit was tested with, and `bun scripts/check-admin.mjs` opens every screen.
+- Check: `[ ! -f keystatic.config.ts ] || grep -qs '"@keystatic/\*"' .github/dependabot.yml || echo "MISSING: Dependabot can raise @keystatic/core with nobody opening the admin"`
+
 ### keystatic-heavy-save
 - Symptom: an editor saves an entry with camera originals, the admin shows a 504, and later the site has the entry twice.
 - Why it is silent: the commit had landed despite the error. Seen on one site in this lineage with a save of about 29 MB through Keystatic Cloud; that the duplicate came from saving again is likely, not proven. A job that compresses photos after the commit runs too late to prevent it.

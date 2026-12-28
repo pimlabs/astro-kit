@@ -17,6 +17,7 @@ Shown with every feature on. Why each piece is shaped this way is in [../STARTER
 | `check` | `astro check && bun scripts/check.mjs` | Types, then every check that reads source files. A kit update adds new ones. |
 | `check:design` | `bun scripts/check-design.mjs` | Styles stay on the design scale, and colour pairs meet their contrast. |
 | `check:data` | `bun scripts/check-keystatic-data.mjs` | Keystatic entries open. |
+| `check:admin` | `bun scripts/check-admin.mjs` | Every screen of the admin works, in a real browser. Needs Playwright with Chromium. |
 | `check:events` | `bun scripts/check-analytics-events.mjs` | The event catalogue matches the code. |
 | `check:spec` | `bun scripts/check-spec.mjs` | The spec is well formed. |
 | `check:parity` | `bun scripts/check-parity.mjs` | The URL map and redirects are complete. |
