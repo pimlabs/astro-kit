@@ -1,0 +1,62 @@
+// What an approver presses in the form of an article: that it waits, and a button that
+// makes it possible to save an article that needs no other change.
+//
+//   import { approval } from '../../src/kit/admin-approval';
+//   approvedAt: approval(),   in the schema of the articles, under the status
+//
+// Who saved it decides, not this button: approval.ts. Without approvers nothing is shown.
+import { fields } from '@keystatic/core';
+import { createElement as h, useEffect, useState } from 'react';
+import { type DashboardData, dashboardData, isWaitingIn } from './admin-data';
+import { OwnPart } from './admin-safe';
+import { POST, showing } from './keystatic-screen';
+
+interface ApprovalTexts {
+  label: string;
+  waiting: string;
+  /** While the article does not wait. */
+  rule: string;
+  pressed: string;
+  approve: string;
+  cancel: string;
+}
+
+const TEXTS: ApprovalTexts = {
+  label: 'Approval',
+  waiting: 'Waits for approval. The last change is not on the site yet.',
+  rule: 'A published article that an editor saves appears on the site once it is approved. What an approver saves appears at once.',
+  pressed: 'Save this article to approve it. It counts only when an approver saves it.',
+  approve: 'Approve this version',
+  cancel: 'Do not approve',
+};
+
+const Approval = ({ value, onChange, texts }: { value: string; onChange: (value: string) => void; texts: ApprovalTexts }) => {
+  const [saved] = useState(value);
+  const [site, setSite] = useState<DashboardData | null>(null);
+  useEffect(() => {
+    dashboardData().then(setSite, () => undefined);
+  }, []);
+  if (!site) return null;
+  // Empty but there, so that scripts/check-admin.mjs can tell "off" from "broken".
+  if (!site.approval?.isOn) return h('div', { className: 'admin-approval-off', hidden: true });
+  const [, slug = ''] = POST.exec(window.location.pathname) ?? [];
+  const isWaiting = isWaitingIn(site, decodeURIComponent(slug));
+  const isPressed = value !== saved;
+  return h(
+    'div',
+    { className: 'admin-approval' },
+    h('p', { className: isWaiting && !isPressed ? 'admin-note admin-note-over' : 'admin-note', role: 'status' }, isPressed ? texts.pressed : isWaiting ? texts.waiting : texts.rule),
+    h(
+      'button',
+      { type: 'button', className: 'admin-button', 'aria-pressed': isPressed, onClick: () => onChange(isPressed ? saved : new Date().toISOString()) },
+      isPressed ? texts.cancel : texts.approve
+    )
+  );
+};
+
+/** A field that stores when the button was pressed. Keystatic saves only what changed, so without it an approver could not save an article as it is. */
+export function approval(texts: ApprovalTexts = TEXTS) {
+  const field = fields.text({ label: texts.label });
+  const Input = ({ value, onChange }: Parameters<typeof field.Input>[0]) => h(OwnPart, { name: 'approval' }, h(Approval, { value, onChange, texts }));
+  return showing({ ...field, Input }, '[class^="admin-approval"]');
+}

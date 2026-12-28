@@ -4,7 +4,7 @@
 
 Every path the template renders, once with default answers and once with every boolean question set to true and `intake` set to `rebuild`. "Gated by" lists the questions that, switched off alone (`none` for `intake`), remove the file; `intake=rebuild` means `new` does not bring it either.
 
-## Managed (61)
+## Managed (63)
 
 Kept current by `astro-kit update`.
 
@@ -42,6 +42,7 @@ Kept current by `astro-kit update`.
 | `src/kit/Analytics.astro` | `use_analytics` | yes | yes |
 | `src/kit/KeystaticApp.ts` | `use_keystatic` | yes | yes |
 | `src/kit/README.md` |  | yes | yes |
+| `src/kit/admin-approval.ts` | `use_keystatic`, `use_blog`, `use_approval` | no | yes |
 | `src/kit/admin-article-list.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-article.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-bulk-edit.ts` | `use_keystatic`, `use_blog`, `use_bulk_edit` | no | yes |
@@ -56,6 +57,7 @@ Kept current by `astro-kit update`.
 | `src/kit/admin.css` | `use_keystatic` | yes | yes |
 | `src/kit/analytics.test.ts` | `use_analytics` | yes | yes |
 | `src/kit/analytics.ts` | `use_analytics` | yes | yes |
+| `src/kit/approval.ts` | `use_keystatic`, `use_blog`, `use_approval` | no | yes |
 | `src/kit/article-order.mjs` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/article-reader.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/article-rows.ts` | `use_keystatic`, `use_blog` | no | yes |
@@ -72,7 +74,7 @@ Kept current by `astro-kit update`.
 | `src/pages/keystatic/[...params].astro` | `use_keystatic` | yes | yes |
 | `wrangler.jsonc` |  | yes | yes |
 
-## Starter (112)
+## Starter (113)
 
 Written once by `new`, then owned by the site.
 
@@ -91,6 +93,7 @@ Written once by `new`, then owned by the site.
 | `audit/url-map.md` | `intake=rebuild` | no | yes |
 | `docs/decisions.md` |  | yes | yes |
 | `keystatic.config.ts` | `use_keystatic` | yes | yes |
+| `keystatic/approvers.json` | `use_keystatic`, `use_blog`, `use_approval` | no | yes |
 | `keystatic/groups/blog.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `keystatic/groups/contact.ts` | `use_keystatic` | yes | yes |
 | `keystatic/groups/legal.ts` | `use_keystatic` | yes | yes |

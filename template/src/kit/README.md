@@ -17,6 +17,7 @@ edit against the kit's change, and a clash leaves conflict markers.
 | `admin-article-list.ts`, `article-reader.ts`, `article-rows.ts` | The filters, the search and the calendar above the list of articles, how they know the articles, and the rules they go by | The blog and Keystatic are on |
 | `article-sections.ts` | The ready-made blocks in the text of an article: how they are stored and found again | The blog is on |
 | `admin-sections.ts` | `articleSection()`, such a block in the editor | The blog and Keystatic are on |
+| `approval.ts`, `admin-approval.ts` | Holds back articles that no approver has saved, before the build; the button of the approver in the form | `use_approval` is on |
 | `admin-bulk-edit.ts`, `bulk-save.ts`, `admin-files.ts` | Another status or category for many articles in one save; the last one holds every call to Keystatic's server | `use_bulk_edit` is on |
 | `admin-panel.ts` | Puts the front page numbers and the filters on Keystatic's screen, and takes them away | The blog and Keystatic are on |
 | `keystatic-screen.ts`, `admin-safe.ts` | The places on Keystatic's screen that the kit relies on, and what keeps a failing part of ours from taking the admin down | Keystatic is on |

@@ -176,6 +176,31 @@ article from the old site needs a redirect first, here as in its own form.
 No check sees a change on Keystatic's server. Then a save is refused, or its outcome is unclear and the
 editor is told to look at the list first. It also needs the branch among the first 100 of the repository.
 
+### Approval before an article is live (`use_approval`)
+
+Off by default, and still off when it is on but `keystatic/approvers.json` lists nobody. Keystatic
+Cloud has no roles, and GitHub cannot protect `main` in every plan, so the site itself decides. Keystatic
+Cloud commits as `keystatic-cloud[bot]` and names the person in `Co-authored-by`. Before the
+build, `src/kit/approval.ts` reads that along the first parents of `main`. An article last saved by
+somebody who is not on the list goes back to its last approved version, with its photos and its slug,
+or to Draft when there is none. Only the checkout of that run changes, and an editor cannot stop a deploy.
+
+- There is no status for it: an editor chooses Published, and the article waits.
+- The button in the form decides nothing. It stores a time, because Keystatic saves only what changed. Who made the commit decides.
+- An old save is judged by the list of its own time, so a new list takes nothing off the site. Emptying the list releases all that waits, for good.
+- An article that an editor took down and published again exactly as it was approved needs no second approval.
+- A commit that is not by Keystatic Cloud counts as approved, and so does a merged pull request with everything in it. That needs a merge commit: a squash or rebase may keep the bot as author, and is then held.
+- So does the merge that `git pull` makes when a developer has commits of their own: pushed to `main`, it approves all that waits, and nothing says so. Developers use `git pull --rebase`, or only pull requests.
+- Not covered: a deleted article, Draft and Archived (they only take something down), and everything that is not an article. It stops a mistake, not somebody with technical knowledge who wants past it.
+- `/admin-data/dashboard.json` tells the admin what waits, as of the last build. Anyone can open it, so it holds a hash of each slug and never the slug.
+- `use_bulk_edit` does not offer an article that waited at the last build. It does offer drafts, and an article that an editor saved since: an approver who changes those approves their text, and the question says so.
+- The preview of a `content/` branch shows text nobody approved. That is what it is for, but anyone with its address can read it.
+
+Not proven yet with a site on the real Keystatic Cloud. Six hundred of its public commits, from 51
+repositories, all had this author and exactly one name. Check first that the commit of an editor
+without a GitHub account names that editor, with the address of the login. A save that names nobody is held; if it names somebody
+else, the list cannot tell people apart.
+
 ### Widgets (`use_widgets`)
 
 Off by default: a small site changes its footer once, in code. On, `src/data/widgets.json` holds the
@@ -462,6 +487,7 @@ they need is manual, and small by design:
 | `use_web3forms` | forms rule | Add the island, `forms.ts`, React, and the form block in `contact.astro` |
 | `use_whatsapp` | none, only the doctor check | Copy `src/data/whatsapp.json`, `src/lib/whatsapp*.ts` and `src/components/WhatsApp*.astro` from a scratch `astro-kit new --set use_whatsapp=true`, then the lines that name WhatsApp in Layout, `contact.astro`, `ui.ts`, `Button.astro` (`popovertarget`), the Keystatic config and the event catalogue |
 | `use_blog` | `src/kit/blog.ts`, `src/kit/article-sections.ts`, `src/kit/unused-originals.mjs`; with the admin also `src/kit/admin-article.ts`, `admin-sections.ts`, `admin-dashboard.ts`, `admin-article-list.ts`, `article-reader.ts`, `article-rows.ts`, `admin-panel.ts`, `photo-library.ts`, `admin-data.ts` and `article-order.mjs` | First bring `seo.ts`, `schema.ts`, `share-image.ts`, `Seo.astro`, `Breadcrumbs.astro` and the `crumbs` prop of Layout up to v0.13.0, as its entry in the CHANGELOG says: the blog reads `editableSeo`, `metaDescription` and `machineDate` from them. In a `share-image.ts` of v0.13.0, also add `layout: 'none'` to its `getImage()` call: the blog's `image.layout` reaches it, and `check-dist-assets.mjs` then fails on the extra files. Then copy `src/lib/articles.ts`, `src/pages/blog/`, `src/pages/admin-data/`, `src/components/Article*.astro`, `ContactBox.astro`, `Prose.astro`, `keystatic/sections.ts` and `keystatic/groups/blog.ts` from a scratch `astro-kit new --set use_blog=true`, then the lines that name the blog in `content.config.ts`, `seo.ts`, `nav.ts`, `ui.ts`, `robots.txt.ts`, `astro.config.mjs`, the Keystatic config and its menu icons. Set `daily_rebuild` and add the `/blog/` line to `lastmod_routes` yourself: recorded answers do not change |
+| `use_approval` | `src/kit/approval.ts`, `admin-approval.ts`, the step in `deploy.yml` | Make `keystatic/approvers.json` with `{ "approvers": [] }`. In `keystatic/groups/blog.ts` import `approval` from `../../src/kit/admin-approval` and add `approvedAt: approval(),` under `status`. Copy `src/pages/admin-data/dashboard.json.ts` from a scratch `astro-kit new --set use_blog=true --set use_approval=true`. The list and the dashboard need `withArticleList()` and `showDashboard()`. Then add the addresses to the list. To turn it off for a while, empty the list. To remove it, first take `approval` out of `keystatic/groups/blog.ts` (the import and the field) put the `dashboard.json.ts` of a scratch site without `use_approval` in place of yours, and delete the `approvedAt:` lines in `src/content/posts/`, which the admin otherwise refuses. Then `astro-kit update --set use_approval=false`, and delete `keystatic/approvers.json` |
 | `use_bulk_edit` | `src/kit/admin-bulk-edit.ts`, `bulk-save.ts`, `admin-files.ts` | Import `allowBulkEdit` from `./src/kit/admin-bulk-edit` in `keystatic.config.ts` and call it at the end. The list of articles needs `withArticleList()` |
 | `use_widgets` | none | From a scratch `astro-kit new` with the same answers and `--set use_widgets=true`, copy `src/data/widgets.json`, `src/lib/widgets.ts`, `keystatic/groups/widgets.ts`, and `Footer.astro`, `FooterBlock.astro` and `ContactDetails.astro` from `src/components/`; with a blog also `ArticleSidebar.astro`, `ContactBox.astro` and the lines about `blocks` in `src/pages/blog/[slug].astro`. Add `latest` to `UI.blog` with a blog, then the lines that name the widgets in the Keystatic config and its menu icons |
 | `use_claude_cloud` | setup script, cloud guide | Add the `SessionStart` hook to `.claude/settings.json` |

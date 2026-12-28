@@ -126,7 +126,15 @@ jobs:
             exit 0
           fi
           code=0
+[%- if use_approval %]
+          # With the dates of the articles as they are built. Then back to what is in git,
+          # which the checks are about.
+          bun src/kit/approval.ts > /dev/null || code=2
+          [ "$code" != 0 ] || bun scripts/publish-due.mjs "$since" || code=$?
+          git checkout -q -- src && git clean -fdq -- src
+[%- else %]
           bun scripts/publish-due.mjs "$since" || code=$?
+[%- endif %]
           case "$code" in
             0) echo "build=true" >> "$GITHUB_OUTPUT" ;;
             1) echo "::notice::No publish date falls between the last successful run on main ($since) and now, so this run stops here."
@@ -191,6 +199,14 @@ jobs:
 
       - name: Assert the redirect map is complete[[ when_due ]]
         run: bun scripts/check-parity.mjs
+[%- endif %]
+[%- if use_approval %]
+
+      # An article that an editor saved and no approver has seen goes back to its last
+      # approved version, or to Draft, in this checkout only. After the checks, which
+      # are about what is in git. Nothing happens while keystatic/approvers.json lists nobody.
+      - name: Hold back articles that nobody approved[[ when_due ]]
+        run: bun src/kit/approval.ts
 [%- endif %]
 
       # THE BUILD NEEDS ITS ENV. A missing [[ env_prefix ]]SITE_URL falls back to

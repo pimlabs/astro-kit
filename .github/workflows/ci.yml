@@ -50,7 +50,7 @@ jobs:
           - name: intake-rebuild
             sets: "--set intake=rebuild --set legacy_url=https://www.example.com"
           - name: blog
-            sets: "--set use_blog=true --set use_widgets=true --set use_bulk_edit=true"
+            sets: "--set use_blog=true --set use_widgets=true --set use_bulk_edit=true --set use_approval=true"
           - name: blog-no-admin
             sets: "--set use_blog=true --set use_keystatic=false --set use_analytics=false --set language=id"
     name: starter (${{ matrix.name }})
@@ -99,6 +99,19 @@ jobs:
         run: |
           jq '.footer += [{discriminant: "latest", value: {heading: "", limit: 5}}] | .sidebar = [{discriminant: "related", value: {heading: "Beside", limit: 5}}]' src/data/widgets.json > widgets.json
           mv widgets.json src/data/widgets.json
+      # As deploy.yml does it: one article changed and one made by an editor whom nobody has approved yet.
+      - name: Hold back what an editor saved
+        if: matrix.name == 'blog'
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          echo '{"approvers":["approver@example.com"]}' > keystatic/approvers.json
+          git add -A
+          git commit -q -m 'chore: articles'
+          sed -i 's/^Text\.$/Not approved./' src/content/posts/first.md
+          sed 's/^title: First$/title: New/; s/^cover: .*//' src/content/posts/first.md > src/content/posts/new.md
+          git add -A
+          git commit -q --author='keystatic-cloud[bot] <1+keystatic-cloud[bot]@users.noreply.github.com>' -m 'Update' -m 'Co-authored-by: Editor <editor@example.com>'
+          GITHUB_ACTIONS=true bun src/kit/approval.ts | grep -F '2 article(s) held back'
       - name: Install, check, test and build the site
         working-directory: ${{ runner.temp }}/site
         run: |
@@ -125,6 +138,13 @@ jobs:
         run: |
           grep -q 'aria-label="Beside"' dist/blog/first/index.html
           grep -q 'aria-label="Latest articles"' dist/index.html
+      - name: Check what was held back
+        if: matrix.name == 'blog'
+        working-directory: ${{ runner.temp }}/site
+        run: |
+          test ! -e dist/blog/new
+          if grep -rq 'Not approved' dist; then echo "::error::text that nobody approved is on the site"; exit 1; fi
+          jq -e '.approval.isOn and (.approval.waiting | length) == 2' dist/admin-data/dashboard.json
       # Anyone can open these files, so the draft is a number and nothing more.
       - name: Check what the admin reads
         if: matrix.name == 'blog'

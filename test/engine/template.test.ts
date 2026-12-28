@@ -18,6 +18,7 @@ const variants: Record<string, Record<string, unknown>> = {
   blog: { use_blog: true },
   'blog, no keystatic': { use_blog: true, use_keystatic: false, language: 'id' },
   'blog, bulk edit': { use_blog: true, use_bulk_edit: true },
+  'blog, approval': { use_blog: true, use_approval: true },
   widgets: { use_widgets: true },
   'blog, widgets, whatsapp': { use_blog: true, use_widgets: true, use_whatsapp: true },
   'blog, intake': { use_blog: true, intake: 'new' },

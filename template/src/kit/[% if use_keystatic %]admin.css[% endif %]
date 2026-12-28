@@ -476,7 +476,7 @@ main:has(#page-title):has(.admin-filter[data-active]) [role='grid'] {
   color: var(--kui-color-foreground-positive);
 }
 
-.admin-state[data-state='scheduled'] {
+.admin-state:is([data-state='scheduled'], [data-state='waiting']) {
   color: var(--kui-color-foreground-accent);
 }
 
@@ -647,6 +647,19 @@ main:has(#page-title):has(.admin-filter[data-active]) [role='grid'] {
 .admin-block p.admin-block-title {
   font-weight: 600;
   color: var(--kui-color-foreground-neutral-emphasis);
+}
+
+/* Under the status of an article: admin-approval.ts. */
+.admin-approval {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+/* A form has no font of its own for a button. */
+.admin-approval .admin-button {
+  font-family: var(--kui-typography-font-family-base);
+  font-size: var(--kui-typography-text-regular-size);
 }
 
 /* Several articles at once: admin-bulk-edit.ts. */
