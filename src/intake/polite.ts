@@ -28,7 +28,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export class Limiter {
   private active = 0;
   private nextStart = 0;
-  private turn: Promise<void> = Promise.resolve();
+  private turn: Promise<unknown> = Promise.resolve();
   private waiters: (() => void)[] = [];
   constructor(private gapMs: number, private inFlight = MAX_IN_FLIGHT) {}
 
@@ -36,14 +36,17 @@ export class Limiter {
     while (this.active >= this.inFlight) await new Promise<void>((r) => this.waiters.push(r));
     this.active++;
     try {
-      // One wait at a time, and the gap counts from the real start: a busy machine can start one late.
-      this.turn = this.turn.then(async () => {
+      // One wait at a time, and the gap counts from after the real start: a busy machine can start one late.
+      const started = this.turn.then(async () => {
         // setTimeout can fire a millisecond early, so wait until the clock really says so.
         while (Date.now() < this.nextStart) await sleep(this.nextStart - Date.now());
+        // The async wrapper keeps a throw in `fn` out of `turn`, which every later run waits for.
+        const result = (async () => fn())();
         this.nextStart = Date.now() + this.gapMs;
+        return { result };
       });
-      await this.turn;
-      return await fn();
+      this.turn = started;
+      return await (await started).result;
     } finally {
       this.active--;
       this.waiters.shift()?.();
