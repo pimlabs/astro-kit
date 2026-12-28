@@ -25,6 +25,14 @@ export const PLACES = {
     selector: 'form [role="group"] > [id$="-label"]',
     gives: 'the links to the groups of a form',
   },
+  articleTable: {
+    selector: 'main:has(#page-title) [role="grid"]',
+    gives: 'the filters and the calendar of the articles',
+  },
+  listSearch: {
+    selector: 'main [role="search"] input',
+    gives: 'the search in the titles of the articles',
+  },
   editorHeading: {
     selector: '[contenteditable="true"] :is(h1, h2, h3, h4, h5, h6)',
     gives: 'the links in the outline of a text',
@@ -35,7 +43,10 @@ export const PLACES = {
 export const HEADING_NODE = 'heading';
 
 /** The front page of the admin: /keystatic, and /keystatic/branch/<name>. */
-export const HOME = /^\/keystatic(\/branch\/[^/]+)?\/?$/;
+export const HOME = /^(\/keystatic(?:\/branch\/[^/]+)?)\/?$/;
+
+/** The list of articles, on every branch. */
+export const POSTS = /^(\/keystatic(?:\/branch\/[^/]+)?\/collection\/posts)\/?$/;
 
 /** The elements at a place, in the order of the page. */
 export const at = (place: keyof typeof PLACES) => [...document.querySelectorAll<HTMLElement>(PLACES[place].selector)];
@@ -45,8 +56,14 @@ export const FAILED = '[admin] a part of the kit failed:';
 
 export const reportFailure = (part: string, error: unknown) => console.error(FAILED, part, error);
 
+const noting =
+  (key: 'shows' | 'showsInList') =>
+  <Field extends object>(field: Field, selector: string): Field => ({
+    ...field,
+    [key]: [...((field as { shows?: string[]; showsInList?: string[] })[key] ?? []), selector],
+  });
+
 /** Notes on a field what the kit adds to its form, for scripts/check-admin.mjs. Keystatic ignores it. */
-export const showing = <Field extends object>(field: Field, selector: string): Field => ({
-  ...field,
-  shows: [...((field as { shows?: string[] }).shows ?? []), selector],
-});
+export const showing = noting('shows');
+/** The same, for what it adds to the list of its collection. */
+export const showingInList = noting('showsInList');

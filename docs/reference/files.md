@@ -4,7 +4,7 @@
 
 Every path the template renders, once with default answers and once with every boolean question set to true and `intake` set to `rebuild`. "Gated by" lists the questions that, switched off alone (`none` for `intake`), remove the file; `intake=rebuild` means `new` does not bring it either.
 
-## Managed (52)
+## Managed (56)
 
 Kept current by `astro-kit update`.
 
@@ -42,16 +42,20 @@ Kept current by `astro-kit update`.
 | `src/kit/Analytics.astro` | `use_analytics` | yes | yes |
 | `src/kit/KeystaticApp.ts` | `use_keystatic` | yes | yes |
 | `src/kit/README.md` |  | yes | yes |
+| `src/kit/admin-article-list.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-article.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-dashboard.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-data.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-fields.ts` | `use_keystatic` | yes | yes |
 | `src/kit/admin-menu.ts` | `use_keystatic` | yes | yes |
+| `src/kit/admin-panel.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/admin-safe.ts` | `use_keystatic` | yes | yes |
 | `src/kit/admin.css` | `use_keystatic` | yes | yes |
 | `src/kit/analytics.test.ts` | `use_analytics` | yes | yes |
 | `src/kit/analytics.ts` | `use_analytics` | yes | yes |
 | `src/kit/article-order.mjs` | `use_keystatic`, `use_blog` | no | yes |
+| `src/kit/article-reader.ts` | `use_keystatic`, `use_blog` | no | yes |
+| `src/kit/article-rows.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/blog.ts` | `use_blog` | no | yes |
 | `src/kit/branch-preview.ts` | `use_keystatic` | yes | yes |
 | `src/kit/keystatic-api.ts` | `use_keystatic` | yes | yes |

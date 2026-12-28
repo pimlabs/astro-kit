@@ -1,0 +1,59 @@
+// Puts a panel of our own on a screen of Keystatic, and takes it away on the next
+// one. The panel has a React root of its own, because Keystatic has no place for it.
+import { createElement as h, type ReactNode } from 'react';
+import { type Root, createRoot } from 'react-dom/client';
+import { OwnPart } from './admin-safe';
+import { reportFailure } from './keystatic-screen';
+
+interface Panel {
+  /** For the console. */
+  name: string;
+  className: string;
+  /** The address it stands on. Its first group is given to `draw`. */
+  address: RegExp;
+  /** The element it goes above. While there is none, the panel waits. */
+  above(): Element | null | undefined;
+  draw(base: string): ReactNode;
+  /** In its place once it has failed. */
+  fallback?: ReactNode;
+}
+
+export function showPanel({ name, className, address, above, draw, fallback }: Panel): void {
+  // The build and the data check read the config too, without a page.
+  if (typeof document === 'undefined') return;
+  const host = document.createElement('div');
+  host.className = className;
+  let root: Root | undefined;
+  let shown = '';
+  const place = () => {
+    const [, base = ''] = address.exec(window.location.pathname) ?? [];
+    // Another screen, or the same one on another branch: a panel starts afresh there.
+    if (base !== shown) {
+      root?.unmount();
+      root = undefined;
+      host.remove();
+      shown = base;
+    }
+    if (!base) return;
+    if (!host.isConnected) {
+      const next = above();
+      if (!next) return;
+      next.before(host);
+    }
+    if (root) return;
+    root = createRoot(host);
+    root.render(h(OwnPart, { name, fallback }, draw(base)));
+  };
+  // This runs while the config loads, so an error that got out would leave a blank admin.
+  const tryPlace = () => {
+    try {
+      place();
+    } catch (error) {
+      observer.disconnect();
+      reportFailure(name, error);
+    }
+  };
+  const observer = new MutationObserver(tryPlace);
+  observer.observe(document.body, { childList: true, subtree: true });
+  tryPlace();
+}

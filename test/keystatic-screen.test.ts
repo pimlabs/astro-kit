@@ -69,7 +69,10 @@ test('admin.css finds a group of fields the same way', async () => {
   const { PLACES } = await import(entry);
   const css = text('src/kit/admin.css').replace(/\/\*[\s\S]*?\*\//g, '').replaceAll("'", '"');
   for (const { selector } of [PLACES.group, PLACES.groupLabel]) expect(css).toContain(`\n${selector} {`);
+  // While a filter is in use, ours stands in for the table, so it is hidden by the same place.
+  const hidden = PLACES.articleTable.selector.replace('main:has(#page-title)', 'main:has(#page-title):has(.admin-filter[data-active])');
+  expect(css).toContain(`\n${hidden} {`);
   // Nothing else in it hangs on what Keystatic writes into the page.
-  const rest = [PLACES.group, PLACES.groupLabel].reduce((left, { selector }) => left.replaceAll(selector.replace('form ', ''), ''), css);
-  expect([...rest.matchAll(/\[(?!data-level|open)[^\]]+\]/g)].map((m) => m[0]).filter((part) => part !== '[role="group"]')).toEqual([]);
+  const rest = [PLACES.group.selector, PLACES.groupLabel.selector, hidden].reduce((left, selector) => left.replaceAll(selector.replace('form ', ''), ''), css);
+  expect([...rest.matchAll(/\[(?!data-(?:level|active|state|outside|empty)|open|aria-(?:pressed|current))[^\]]+\]/g)].map((m) => m[0]).filter((part) => part !== '[role="group"]')).toEqual([]);
 });

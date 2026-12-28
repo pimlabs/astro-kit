@@ -1,0 +1,346 @@
+// Filters above the list of articles, a search in the titles, and a calendar by
+// publish date. Keystatic has none of them: its search looks at slugs only. While
+// one is in use, a list or a calendar of our own stands in the place of its table.
+//
+//   import { withArticleList } from '../../src/kit/admin-article-list';
+//   posts: withArticleList(collection({ columns: ['title', 'status'], ... }))
+//
+// How it knows the articles: article-reader.ts. Without `columns` Keystatic reads no
+// entry for its list, and nothing is added.
+import type { Collection } from '@keystatic/core';
+import { createElement as h, useEffect, useState, useSyncExternalStore } from 'react';
+import { type DashboardData, dashboardData } from './admin-data';
+import { showPanel } from './admin-panel';
+import { ARTICLE_STATES, type ArticleFilters, type ArticleRow, type ArticleRowState, filterArticles, shiftMonth, stateOf, weeksOf } from './article-rows';
+import { articles as knownArticles, forgetVisit, listenTo, onArticles } from './article-reader';
+import { today } from './blog';
+import { at, POSTS, showingInList } from './keystatic-screen';
+
+interface ListTexts {
+  /** How dates are written, such as 'en-GB'. */
+  locale: string;
+  title: string;
+  view: string;
+  list: string;
+  calendar: string;
+  all: string;
+  status: string;
+  category: string;
+  tag: string;
+  states: Record<ArticleRowState, string>;
+  clear: string;
+  count(articles: number): string;
+  countOf(found: number, articles: number): string;
+  none: string;
+  columns: { title: string; status: string; category: string; publishDate: string };
+  noDate: string;
+  previousMonth: string;
+  nextMonth: string;
+  thisMonth: string;
+  emptyMonth: string;
+  open(month: string): string;
+  undated(articles: number): string;
+}
+
+const TEXTS: ListTexts = {
+  locale: 'en-GB',
+  title: 'Filter the articles',
+  view: 'View',
+  list: 'List',
+  calendar: 'Calendar',
+  all: 'All',
+  status: 'Status',
+  category: 'Category',
+  tag: 'Tag',
+  states: { live: 'On the site', scheduled: 'Scheduled', draft: 'Draft', incomplete: 'Incomplete', archived: 'Archived', unreadable: 'Cannot be opened' },
+  clear: 'Clear the filters',
+  count: (articles) => `${articles} ${articles === 1 ? 'article' : 'articles'}`,
+  countOf: (found, articles) => `${found} of ${articles} articles`,
+  none: 'No article matches.',
+  columns: { title: 'Title', status: 'Status', category: 'Category', publishDate: 'Publish date' },
+  noDate: 'None yet',
+  previousMonth: 'Previous month',
+  nextMonth: 'Next month',
+  thisMonth: 'This month',
+  emptyMonth: 'No articles in this month.',
+  open: (month) => `Go to ${month}`,
+  undated: (articles) => `No publish date yet (${articles})`,
+};
+
+const search = () => (at('listSearch')[0] as HTMLInputElement | undefined)?.value ?? '';
+
+/** What is in the search field of Keystatic. Its clear button changes the field without an event of its own. */
+function useSearch() {
+  const [words, setWords] = useState(search);
+  useEffect(() => {
+    const events = ['input', 'click', 'keyup'] as const;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setWords(search()), 50);
+    };
+    for (const event of events) document.addEventListener(event, read);
+    return () => {
+      clearTimeout(timer);
+      for (const event of events) document.removeEventListener(event, read);
+    };
+  }, []);
+  return words;
+}
+
+interface View extends ArticleFilters {
+  /** The month the calendar shows, such as '2026-12', or 'now'. Empty for the list. */
+  month: string;
+}
+
+/** In the address, so that the way back from an article leads to the same list. */
+function fromAddress(): View {
+  const params = new URLSearchParams(window.location.search);
+  const month = params.get('month') ?? '';
+  return {
+    state: params.get('state') ?? '',
+    category: params.get('category') ?? '',
+    tag: params.get('tag') ?? '',
+    month: /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : month && 'now',
+  };
+}
+
+function toAddress(view: View) {
+  const url = new URL(window.location.href);
+  for (const [key, value] of Object.entries(view)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+}
+
+/** Days are stored in no zone of their own. */
+const formatter = (locale: string) => (day: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...options }).format(new Date(day));
+
+const linkTo = (base: string, { slug }: ArticleRow) => `${base}/item/${encodeURIComponent(slug)}`;
+
+const State = ({ state, texts }: { state: ArticleRowState; texts: ListTexts }) =>
+  h('span', { className: 'admin-state', 'data-state': state }, texts.states[state]);
+
+interface SelectProps {
+  label: string;
+  all: string;
+  value: string;
+  options: [key: string, name: string][];
+  onChange(value: string): void;
+}
+
+const Select = ({ label, all, value, options, onChange }: SelectProps) =>
+  h(
+    'label',
+    null,
+    h('span', null, label),
+    h(
+      'select',
+      { value, onChange: (event: { target: HTMLSelectElement }) => onChange(event.target.value) },
+      h('option', { value: '' }, all),
+      options.map(([key, name]) => h('option', { key, value: key }, name))
+    )
+  );
+
+interface CalendarProps {
+  articles: readonly ArticleRow[];
+  base: string;
+  month: string;
+  day: string;
+  texts: ListTexts;
+  onMonth(month: string): void;
+}
+
+/** Articles without a date stand below the month, so that none is forgotten. */
+const Calendar = ({ articles, base, month, day: now, texts, onMonth }: CalendarProps) => {
+  const format = formatter(texts.locale);
+  const nameOf = (other: string) => format(`${other}-01`, { month: 'long', year: 'numeric' });
+  const byDay = new Map<string, ArticleRow[]>();
+  for (const article of articles) byDay.set(article.publishDate ?? '', [...(byDay.get(article.publishDate ?? '') ?? []), article]);
+  const undated = byDay.get('') ?? [];
+  const weeks = weeksOf(month);
+  const months = [...new Set([...byDay.keys()].filter(Boolean).map((day) => day.slice(0, 7)))].sort();
+  // Where to go from a month without articles: the last one before it, else the first one after it.
+  const nearest = months.includes(month) ? undefined : (months.filter((other) => other < month).at(-1) ?? months[0]);
+
+  const button = (label: string, to: string, sign = label) =>
+    h('button', { type: 'button', className: 'admin-button', 'aria-label': label, onClick: () => onMonth(to) }, sign);
+  const links = (items: readonly ArticleRow[]) =>
+    h(
+      'ul',
+      null,
+      items.map((article) =>
+        h(
+          'li',
+          { key: article.slug },
+          h(
+            'a',
+            { href: linkTo(base, article), title: article.title },
+            h(State, { state: stateOf(article, now), texts }),
+            h('span', { className: 'admin-calendar-title' }, article.title || article.slug)
+          )
+        )
+      )
+    );
+  return h(
+    'div',
+    { className: 'admin-calendar' },
+    h(
+      'div',
+      { className: 'admin-calendar-head' },
+      h('h2', { 'aria-live': 'polite' }, nameOf(month)),
+      button(texts.previousMonth, shiftMonth(month, -1), '\u2039'),
+      button(texts.nextMonth, shiftMonth(month, 1), '\u203a'),
+      month !== now.slice(0, 7) && button(texts.thisMonth, now.slice(0, 7)),
+      nearest && h('p', { className: 'admin-note' }, texts.emptyMonth, ' ', button(texts.open(nameOf(nearest)), nearest))
+    ),
+    h(
+      'table',
+      null,
+      h('thead', null, h('tr', null, (weeks[0] ?? []).map((day) => h('th', { key: day, scope: 'col' }, format(day, { weekday: 'long' }))))),
+      h(
+        'tbody',
+        null,
+        weeks.map((week) =>
+          h(
+            'tr',
+            { key: week[0] },
+            week.map((day) => {
+              const isOutside = !day.startsWith(month);
+              const items = isOutside ? [] : (byDay.get(day) ?? []);
+              return h(
+                'td',
+                { key: day, 'data-outside': isOutside || undefined, 'data-empty': items.length === 0 || undefined },
+                h('time', { dateTime: day, 'aria-label': format(day, { dateStyle: 'medium' }), 'aria-current': day === now ? 'date' : undefined }, Number(day.slice(8))),
+                items.length > 0 && links(items)
+              );
+            })
+          )
+        )
+      )
+    ),
+    undated.length > 0 && h('section', { className: 'admin-calendar-undated' }, h('h3', null, texts.undated(undated.length)), links(undated))
+  );
+};
+
+const ArticleList = ({ base, texts }: { base: string; texts: ListTexts }) => {
+  const articles = useSyncExternalStore(onArticles, knownArticles);
+  const words = useSearch();
+  const [view, setView] = useState(fromAddress);
+  const [site, setSite] = useState<Partial<DashboardData>>({});
+  useEffect(() => {
+    // Without it, a category goes by its slug and today is the day of this browser.
+    dashboardData().then(setSite, () => undefined);
+  }, []);
+  useEffect(() => forgetVisit, []);
+  // A click on this list in the menu, or a step back, asks for another view. Keystatic's search
+  // and our own changes replace the address. Without `navigation`, an older browser keeps the view.
+  useEffect(() => {
+    const { navigation } = window as { navigation?: Navigation };
+    const follow = ({ navigationType }: NavigationCurrentEntryChangeEvent) => {
+      if ((navigationType === 'push' || navigationType === 'traverse') && POSTS.test(window.location.pathname)) setView(fromAddress());
+    };
+    navigation?.addEventListener('currententrychange', follow);
+    return () => navigation?.removeEventListener('currententrychange', follow);
+  }, []);
+  // The search of Keystatic writes the address too, and drops what it does not know.
+  useEffect(() => {
+    const timer = setTimeout(() => toAddress(view), 100);
+    return () => clearTimeout(timer);
+  }, [view, words]);
+
+  if (articles.length === 0) return null;
+  const day = today(site.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const { month: chosen, ...filters } = view;
+  const month = chosen === 'now' ? day.slice(0, 7) : chosen;
+  const isFiltered = words.trim() !== '' || Object.values(filters).some(Boolean);
+  const found = isFiltered ? filterArticles(articles, filters, words, day) : articles;
+  // A search that finds nothing here leaves Keystatic's table: it answers for itself.
+  const isInUse = month !== '' || Object.values(filters).some(Boolean) || (isFiltered && found.length > 0);
+  const nameOf = (category: string) => site.categories?.[category] ?? category;
+  const options = (keys: (string | null)[], name = (key: string) => key) =>
+    [...new Set(keys)].flatMap((key): [string, string][] => (key ? [ [key, name(key)] ] : [])).sort(([, a], [, b]) => a.localeCompare(b, texts.locale));
+  const set = (key: keyof View) => (value: string) => setView({ ...view, [key]: value });
+  const select = (key: keyof ArticleFilters, label: string, choices: [string, string][]) =>
+    (choices.length > 0 || filters[key] !== '') && h(Select, { label, all: texts.all, value: filters[key], options: choices, onChange: set(key) });
+
+  return h(
+    'section',
+    { className: 'admin-filter', 'data-active': isInUse || undefined, 'aria-label': texts.title },
+    h(
+      'div',
+      { className: 'admin-filter-bar' },
+      h(
+        'div',
+        { className: 'admin-views', role: 'group', 'aria-label': texts.view },
+        [
+          { label: texts.list, to: '' },
+          { label: texts.calendar, to: chosen || 'now' },
+        ].map(({ label, to }) =>
+          h('button', { key: label, type: 'button', className: 'admin-button', 'aria-pressed': chosen === to, onClick: () => set('month')(to) }, label)
+        )
+      ),
+      select('state', texts.status, ARTICLE_STATES.map((state) => [state, texts.states[state]])),
+      select('category', texts.category, options(articles.map(({ category }) => category), nameOf)),
+      select('tag', texts.tag, options(articles.flatMap(({ tags }) => tags))),
+      Object.values(filters).some(Boolean) &&
+        h('button', { type: 'button', className: 'admin-button', onClick: () => setView({ ...view, state: '', category: '', tag: '' }) }, texts.clear),
+      h('p', { className: 'admin-note', role: 'status' }, isFiltered ? texts.countOf(found.length, articles.length) : texts.count(articles.length))
+    ),
+    month !== '' && h(Calendar, { articles: found, base, month, day, texts, onMonth: set('month') }),
+    isInUse &&
+      month === '' &&
+      h(
+        'div',
+        { className: 'admin-filter-list' },
+        found.length === 0
+          ? h('p', { className: 'admin-note' }, texts.none)
+          : h(
+              'table',
+              null,
+              h('thead', null, h('tr', null, Object.entries(texts.columns).map(([key, name]) => h('th', { key, scope: 'col' }, name)))),
+              h(
+                'tbody',
+                null,
+                found.map((article) =>
+                  h(
+                    'tr',
+                    // scripts/check-admin.mjs compares this with the file.
+                    { key: article.slug, 'data-article': JSON.stringify(article) },
+                    h('td', null, h('a', { href: linkTo(base, article) }, article.title || article.slug)),
+                    h('td', null, h(State, { state: stateOf(article, day), texts })),
+                    h('td', null, article.category && nameOf(article.category)),
+                    h('td', null, article.publishDate ? formatter(texts.locale)(article.publishDate, { dateStyle: 'medium' }) : texts.noDate)
+                  )
+                )
+              )
+            )
+      )
+  );
+};
+
+/** Whether the config has asked for it. The dashboard then links to the calendar. */
+export const articleList = { isOn: false };
+
+/**
+ * Around the collection of the articles, `posts`. What is stored does not change. It
+ * reads the slug field, `status`, `publishDate`, `category` and `tags`, in any order
+ * and where the schema has them.
+ */
+export function withArticleList<Articles extends Collection<any, any>>(collection: Articles, texts: ListTexts = TEXTS): Articles {
+  if (!collection.columns?.length) return collection;
+  articleList.isOn = true;
+  showPanel({
+    name: 'article list',
+    className: 'admin-filter-host',
+    address: POSTS,
+    above: () => at('articleTable')[0],
+    draw: (base) => h(ArticleList, { base, texts }),
+  });
+  const heard = listenTo(collection);
+  const { slugField } = heard;
+  // The note for the check stands on a field: a collection has no place of its own for one.
+  return { ...heard, schema: { ...heard.schema, [slugField]: showingInList(heard.schema[slugField], '.admin-filter-bar') } };
+}

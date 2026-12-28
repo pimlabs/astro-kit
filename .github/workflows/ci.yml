@@ -137,9 +137,18 @@ jobs:
             echo "$out"
             grep -qF "$2" <<< "$out"
           }
+          # What an editor cannot make, and a hand edit can: Keystatic refuses all but the date.
+          printf -- '---\nstatus: published\npublishDate: 2026-01-02\n---\nText.\n' > src/content/posts/no-title.md
+          printf -- '---\ntitle: Key\nother: 1\n---\nText.\n' > src/content/posts/unknown-key.md
+          printf -- "---\ntitle: Date\nstatus: published\npublishDate: '2026-13-01'\n---\nText.\n" > src/content/posts/no-such-day.md
+          for file in no-title unknown-key no-such-day; do test -f "src/content/posts/$file.md"; done
+          bun run check:admin posts
+          rm src/content/posts/{no-title,unknown-key,no-such-day}.md
           cp -r src/kit "$RUNNER_TEMP/kit-files"
           sed -i 's/^function goTo(label: string) {/&\n  return;/' src/kit/admin-fields.ts
           must_fail siteSettings 'goes nowhere'
+          sed -i 's/TELLS\[key\]!(current, result)/undefined/' src/kit/article-reader.ts
+          must_fail posts 'the list does not know the status of'
           sed -i "s/HEADING_NODE = 'heading'/HEADING_NODE = 'other'/" src/kit/keystatic-screen.ts
           must_fail posts 'the outline has 0 headings and the text 1'
           cp -r "$RUNNER_TEMP/kit-files/." src/kit/

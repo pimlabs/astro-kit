@@ -1,5 +1,6 @@
 import { collection, fields } from '@keystatic/core';
 import { newestArticlesFirst, outlined } from '../../src/kit/admin-article';
+import { withArticleList } from '../../src/kit/admin-article-list';
 import { counted, section } from '../../src/kit/admin-fields';
 import { branchPreview } from '../../src/kit/branch-preview';
 import { ARTICLE_STATUSES, SLUG } from '../../src/kit/blog';
@@ -42,7 +43,7 @@ const searchDescription = (empty: string) =>
   );
 
 export const blogCollections = {
-  posts: collection({
+  posts: withArticleList(collection({
     label: 'Articles',
     path: 'src/content/posts/*',
     slugField: 'title',
@@ -106,7 +107,7 @@ export const blogCollections = {
         })
       ),
     },
-  }),
+  })),
 
   categories: collection({
     label: 'Categories',

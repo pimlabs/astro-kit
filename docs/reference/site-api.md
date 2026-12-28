@@ -68,6 +68,14 @@ Internal, and may change in any release: `ProviderKey`, `AnalyticsConfig`, `reso
 |---|---|---|
 | `unusedOriginals` | `function unusedOriginals()` | An Astro integration that removes from `dist/` the originals below `src/assets/images/` that no page shows, such as the photo of a draft. |
 
+### `src/kit/admin-article-list.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `withArticleList` | `function withArticleList<Articles extends Collection<any, any>>(collection: Articles, texts: ListTexts = TEXTS): Articles` | Around the collection of the articles (`posts`): filters, a search in the titles and a calendar above their list. Stored values unchanged. The second argument replaces the English texts. |
+
+Internal, and may change in any release: `articleList`.
+
 ### `src/kit/admin-article.ts`
 
 | Export | Declaration | Use |
@@ -79,25 +87,41 @@ Internal, and may change in any release: `ProviderKey`, `AnalyticsConfig`, `reso
 
 | Export | Declaration | Use |
 |---|---|---|
-| `showDashboard` | `function showDashboard(texts: DashboardTexts = TEXTS): void` | Puts the numbers and the newest articles above the cards on the front page of the admin. Called once, in `keystatic.config.ts`. Its argument replaces the English texts. |
+| `showDashboard` | `const showDashboard = (texts: DashboardTexts = TEXTS): void => showPanel({ name: 'dashboard', className: 'admin-dashboard', address: HOME, above: () => at('homeCards').at(-1)?.parentElement, draw: (base) => h(Dashboard, { texts, base }), fallback: h('p', { className: 'admin-note' }, texts.failed), })` | Puts the numbers and the newest articles above the cards on the front page of the admin. Called once, in `keystatic.config.ts`. Its argument replaces the English texts. |
 
 ### `src/kit/admin-data.ts`
 
 | Export | Declaration | Use |
 |---|---|---|
-| `DashboardData` | `interface DashboardData { updated: string; timeZone: string; published: number; scheduled: number; drafts: number; latest: { slug: string; title: string; publishDate: string }[]; }` | Type of `/admin-data/dashboard.json`. |
-| `LibraryPhoto` | `interface LibraryPhoto { src: string; thumb: string; alt: string; title: string; }` | Type of one photo in `/admin-data/photos.json`. |
+| `DashboardData` | `interface DashboardData { updated: string; timeZone: string; published: number; scheduled: number; drafts: number; categories?: Record<string, string>; latest: { slug: string; title: string; publishDate: string }[]; }` | Type of `/admin-data/dashboard.json`. |
+| `LibraryPhoto` | `interface LibraryPhoto { src: string; thumb: string; alt: string; title: string; usedIn?: PhotoPlace[]; }` | Type of one photo in `/admin-data/photos.json`. |
+| `PhotoPlace` | `interface PhotoPlace { title: string; path: string; }` | Type of one article in the `usedIn` of a `LibraryPhoto`. |
 | `countArticles` | `function countArticles(files: readonly ArticleState[], published: number, day: string)` | How many articles are live, scheduled and draft. An archived one counts nowhere. |
 | `photosInText` | `function photosInText(markdown: string, shown: readonly string[] = []): { path: string; alt: string }[]` | The photos of a Markdown text, as paths below `src/assets/images/` with their alt text. |
 | `isSamePhoto` | `function isSamePhoto(a: Uint8Array, b: Uint8Array): boolean` | Whether two photos are one picture, from a small colour copy of each. |
 
-Internal, and may change in any release: `matches`, `extensionFor`.
+Internal, and may change in any release: `matches`, `extensionFor`, `dashboardData`.
+
+### `src/kit/admin-panel.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `showPanel` | `function showPanel({ name, className, address, above, draw, fallback }: Panel): void` | Puts a panel of your own above an element of one screen of the admin, and takes it away on the next. A panel that fails leaves the screen as it was. |
 
 ### `src/kit/article-order.mjs`
 
 | Export | Declaration | Use |
 |---|---|---|
 | `articleOrder` | `function articleOrder(root = process.cwd())` | The slugs of the articles on the site, newest first, for `__ARTICLE_ORDER__`. |
+
+### `src/kit/article-rows.ts`
+
+| Export | Declaration | Use |
+|---|---|---|
+| `ArticleRow` | `interface ArticleRow { slug: string; title: string; status: string \| null; publishDate: string \| null; category: string \| null; tags: string[]; isUnreadable?: boolean; }` | Type of one article as `withArticleList()` knows it, drafts included. |
+| `stateOf` | `function stateOf(row: ArticleRow, day: string): ArticleRowState` | The state of such an article on a given day: `live`, `scheduled`, `draft`, `incomplete`, `archived` or `unreadable`. |
+
+Internal, and may change in any release: `ARTICLE_STATES`, `ArticleRowState`, `ArticleFilters`, `dayOf`, `filterArticles`, `weeksOf`, `shiftMonth`.
 
 ### `src/kit/photo-library.ts`
 
@@ -155,9 +179,10 @@ Internal, and may change in any release: `previewAlias`, `BranchPreview`, `readP
 |---|---|---|
 | `at` | `const at = (place: keyof typeof PLACES) => [...document.querySelectorAll<HTMLElement>(PLACES[place].selector)]` | The elements at a named place on Keystatic's screen, in the order of the page. The names can change with a version of Keystatic. |
 | `reportFailure` | `const reportFailure = (part: string, error: unknown) => console.error(FAILED, part, error)` | Writes the failure of a part to the console, where `check-admin.mjs` finds it. |
-| `showing` | `const showing = <Field extends object>(field: Field, selector: string): Field => ({ ...field, shows: [...((field as { shows?: string[] }).shows ?? []), selector], })` | Notes on a field which element a part of yours adds to the form, so that `check-admin.mjs` looks for it. |
+| `showing` | `const showing = noting('shows')` | Notes on a field which element a part of yours adds to the form, so that `check-admin.mjs` looks for it. |
+| `showingInList` | `const showingInList = noting('showsInList')` | The same as `showing`, for what a part of yours adds to the list of the collection the field is in. |
 
-Internal, and may change in any release: `PLACES`, `HEADING_NODE`, `HOME`, `FAILED`.
+Internal, and may change in any release: `PLACES`, `HEADING_NODE`, `HOME`, `POSTS`, `FAILED`.
 
 ### `src/kit/photo-field.ts`
 

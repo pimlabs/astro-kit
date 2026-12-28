@@ -259,6 +259,7 @@ export const MODULES: Record<string, Record<string, string>> = {
   'src/kit/keystatic-screen.ts': {
     at: "The elements at a named place on Keystatic's screen, in the order of the page. The names can change with a version of Keystatic.",
     showing: 'Notes on a field which element a part of yours adds to the form, so that `check-admin.mjs` looks for it.',
+    showingInList: 'The same as `showing`, for what a part of yours adds to the list of the collection the field is in.',
     reportFailure: 'Writes the failure of a part to the console, where `check-admin.mjs` finds it.',
   },
   'src/kit/admin-menu.ts': {
@@ -271,12 +272,23 @@ export const MODULES: Record<string, Record<string, string>> = {
   'src/kit/admin-dashboard.ts': {
     showDashboard: 'Puts the numbers and the newest articles above the cards on the front page of the admin. Called once, in `keystatic.config.ts`. Its argument replaces the English texts.',
   },
+  'src/kit/admin-article-list.ts': {
+    withArticleList: 'Around the collection of the articles (`posts`): filters, a search in the titles and a calendar above their list. Stored values unchanged. The second argument replaces the English texts.',
+  },
+  'src/kit/admin-panel.ts': {
+    showPanel: 'Puts a panel of your own above an element of one screen of the admin, and takes it away on the next. A panel that fails leaves the screen as it was.',
+  },
+  'src/kit/article-rows.ts': {
+    ArticleRow: 'Type of one article as `withArticleList()` knows it, drafts included.',
+    stateOf: 'The state of such an article on a given day: `live`, `scheduled`, `draft`, `incomplete`, `archived` or `unreadable`.',
+  },
   'src/kit/photo-library.ts': {
     withLibrary: 'A photo field with a button that offers the photos on the site. A choice is saved as a copy, like an upload. The second argument replaces the English texts.',
   },
   'src/kit/admin-data.ts': {
     DashboardData: 'Type of `/admin-data/dashboard.json`.',
     LibraryPhoto: 'Type of one photo in `/admin-data/photos.json`.',
+    PhotoPlace: 'Type of one article in the `usedIn` of a `LibraryPhoto`.',
     countArticles: 'How many articles are live, scheduled and draft. An archived one counts nowhere.',
     isSamePhoto: 'Whether two photos are one picture, from a small colour copy of each.',
     photosInText: 'The photos of a Markdown text, as paths below `src/assets/images/` with their alt text.',
@@ -314,14 +326,17 @@ export const INTERNAL_MODULES: Record<string, string> = {
   'scripts/check-spec.mjs': 'imported by `scripts/doctor.mjs`',
   'scripts/check-parity.mjs': 'imported by `scripts/doctor.mjs`',
   'scripts/spec-history.mjs': 'imported by `scripts/check-spec.mjs`',
+  'src/kit/article-reader.ts': 'imported by `src/kit/admin-article-list.ts`',
   'src/pages/keystatic/[...params].astro': '`getStaticPaths`, called by Astro',
 };
 
 /** Exports of a public module that no starter file has ever imported: they serve managed files and the kit's tests. */
 export const INTERNAL_EXPORTS: Record<string, string[]> = {
   'scripts/sitemap-lastmod.mjs': ['contentFileForRoute'],
-  'src/kit/admin-data.ts': ['matches', 'extensionFor'],
-  'src/kit/keystatic-screen.ts': ['PLACES', 'HEADING_NODE', 'HOME', 'FAILED'],
+  'src/kit/admin-data.ts': ['matches', 'extensionFor', 'dashboardData'],
+  'src/kit/admin-article-list.ts': ['articleList'],
+  'src/kit/article-rows.ts': ['ARTICLE_STATES', 'ArticleRowState', 'ArticleFilters', 'dayOf', 'filterArticles', 'weeksOf', 'shiftMonth'],
+  'src/kit/keystatic-screen.ts': ['PLACES', 'HEADING_NODE', 'HOME', 'POSTS', 'FAILED'],
   'src/kit/branch-preview.ts': ['previewAlias', 'BranchPreview', 'readPreview'],
   'src/kit/photo.ts': ['Photo', 'PhotoLimits', 'PHOTO_LIMITS', 'megabytes', 'withExtension', 'fitWithin', 'shrinkPhoto'],
   'src/kit/analytics.ts': ['ProviderKey', 'AnalyticsConfig', 'resolveAnalyticsConfig', 'consentVersion', 'CONSENT_STORAGE_KEY', 'CONSENT_MAX_AGE_MS'],

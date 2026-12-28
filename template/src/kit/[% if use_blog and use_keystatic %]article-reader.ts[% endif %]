@@ -1,0 +1,127 @@
+// Knows every article of the admin, by listening to what Keystatic itself reads for
+// its list. It runs in the browser of an editor who has signed in, so it knows drafts
+// and what was saved a minute ago, on any branch, and no public file has to name them.
+//
+// Keystatic reads an entry in one go, field by field in the order of the schema, and
+// goes on after a field that it refuses. An entry that it cannot open at all, such as
+// one with a key that is not in the schema, is read by no field. Its name is heard
+// where the list is sorted (`parseSlugForSort`).
+import type { Collection, ComponentSchema } from '@keystatic/core';
+import { type ArticleRow, dayOf } from './article-rows';
+import { reportFailure } from './keystatic-screen';
+
+type Read = (value: unknown, args?: { slug: string }) => unknown;
+interface Reader {
+  parse: Read;
+  parseWithSlug?: Read;
+}
+
+const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
+
+/** What each field tells about an article. */
+const TELLS: Record<string, (row: ArticleRow, value: unknown) => void> = {
+  status: (row, value) => void (row.status = text(value)),
+  publishDate: (row, value) => void (row.publishDate = dayOf(text(value))),
+  category: (row, value) => void (row.category = text(value)),
+  tags: (row, value) => void (row.tags = Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === 'string') : []),
+};
+
+const blank = (slug: string): ArticleRow => ({ slug, title: '', status: null, publishDate: null, category: null, tags: [] });
+
+let known: readonly ArticleRow[] = [];
+/** Of the visit to the list that is going on. */
+let read: ReadonlyMap<string, ArticleRow> = new Map();
+let names = new Set<string>();
+const listeners = new Set<() => void>();
+
+export const articles = (): readonly ArticleRow[] => known;
+
+export function onArticles(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+/** For the end of a visit: an article can be deleted or saved before the next one. */
+export function forgetVisit(): void {
+  read = new Map();
+  names = new Set();
+}
+
+function publish() {
+  // The names come before the articles. Until those are here, what was known stays.
+  if (read.size === 0) return;
+  const unread = [...names].filter((slug) => !read.has(slug));
+  known = [...read.values(), ...unread.map((slug) => ({ ...blank(slug), isUnreadable: true }))];
+  for (const listener of listeners) listener();
+}
+
+/** Ours beside Keystatic's: an error in it must not become an error of the entry. */
+function safely(tell: () => void) {
+  try {
+    tell();
+  } catch (error) {
+    reportFailure('article list', error);
+  }
+}
+
+/** The same collection. What it reads, sorts and saves does not change. */
+export function listenTo<Articles extends Collection<any, any>>(collection: Articles): Articles {
+  const { slugField, parseSlugForSort } = collection;
+  const schema = collection.schema as Record<string, ComponentSchema>;
+  const readerOf = (key: string) => (schema[key] as { reader?: Reader }).reader;
+  const heard = Object.keys(schema).filter((key) => (key === slugField || key in TELLS) && readerOf(key));
+
+  let batch: Map<string, ArticleRow> | null = null;
+  let current = blank('');
+
+  const listen = (key: string): ComponentSchema => {
+    const reader = readerOf(key)!;
+    const isFirst = key === heard[0];
+    const begin = () => {
+      if (isFirst) current = blank('');
+    };
+    if (key === slugField) {
+      const parseWithSlug: Read = (value, args) => {
+        // Before Keystatic's own, which refuses an article without a title.
+        safely(() => {
+          begin();
+          if (!args) return;
+          current.slug = args.slug;
+          current.title = text(value) ?? '';
+          // Keystatic reads all entries in one go, so the first of them starts a new list.
+          if (!batch) {
+            const started = new Map<string, ArticleRow>();
+            batch = started;
+            queueMicrotask(() => {
+              batch = null;
+              read = started;
+              safely(publish);
+            });
+          }
+          batch.set(args.slug, current);
+        });
+        return reader.parseWithSlug!(value, args);
+      };
+      return { ...schema[key], reader: { ...reader, parseWithSlug } } as unknown as ComponentSchema;
+    }
+    const parse: Read = (value, args) => {
+      safely(begin);
+      const result = reader.parse(value, args);
+      safely(() => TELLS[key]!(current, result));
+      return result;
+    };
+    return { ...schema[key], reader: { ...reader, parse } } as unknown as ComponentSchema;
+  };
+
+  return {
+    ...collection,
+    schema: { ...schema, ...Object.fromEntries(heard.map((key) => [key, listen(key)])) },
+    parseSlugForSort: (slug: string) => {
+      if (!names.has(slug)) {
+        if (names.size === 0) queueMicrotask(() => safely(publish));
+        names.add(slug);
+      }
+      return parseSlugForSort ? parseSlugForSort(slug) : slug;
+    },
+  };
+}

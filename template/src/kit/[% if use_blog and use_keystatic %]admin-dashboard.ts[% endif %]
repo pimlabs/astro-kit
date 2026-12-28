@@ -7,16 +7,18 @@
 // cards (`homeCards` in keystatic-screen.ts). Where an update of Keystatic changes
 // that page, nothing is added and the rest of the admin works.
 import { createElement as h, useEffect, useState } from 'react';
-import { type Root, createRoot } from 'react-dom/client';
-import type { DashboardData } from './admin-data';
-import { OwnPart } from './admin-safe';
-import { at, HOME, reportFailure } from './keystatic-screen';
+import { articleList } from './admin-article-list';
+import { type DashboardData, dashboardData } from './admin-data';
+import { showPanel } from './admin-panel';
+import { at, HOME } from './keystatic-screen';
 
 interface DashboardTexts {
   /** How dates are written, such as 'en-GB'. */
   locale: string;
   title: string;
   write: string;
+  /** Leave it out for no button. */
+  calendar?: string;
   published: string;
   drafts: string;
   scheduled: string;
@@ -30,6 +32,7 @@ const TEXTS: DashboardTexts = {
   locale: 'en-GB',
   title: 'Your site',
   write: 'Write an article',
+  calendar: 'Calendar',
   published: 'Published',
   drafts: 'Drafts',
   scheduled: 'Scheduled',
@@ -39,13 +42,14 @@ const TEXTS: DashboardTexts = {
   updated: (time) => `The site as it was on ${time}. What you save now counts once the site is updated.`,
 };
 
+/** The filter each number leads to. A list without the filters ignores it. */
+const STATE = { published: 'live', drafts: 'draft', scheduled: 'scheduled' } as const;
+
 /** `base` is the address of the front page, which names the branch. */
 const Dashboard = ({ texts, base }: { texts: DashboardTexts; base: string }) => {
   const [data, setData] = useState<DashboardData | 'failed' | null>(null);
   useEffect(() => {
-    fetch('/admin-data/dashboard.json')
-      .then((response) => response.json() as Promise<DashboardData>)
-      .then(setData, () => setData('failed'));
+    dashboardData().then(setData, () => setData('failed'));
   }, []);
 
   if (!data) return h('p', { className: 'admin-note' }, texts.loading);
@@ -61,13 +65,14 @@ const Dashboard = ({ texts, base }: { texts: DashboardTexts; base: string }) => 
       'div',
       { className: 'admin-dashboard-head' },
       h('h2', { id: 'admin-dashboard-title' }, texts.title),
+      articleList.isOn && texts.calendar && h('a', { className: 'admin-button', href: `${articles}?month=now` }, texts.calendar),
       h('a', { className: 'admin-button', href: `${articles}/create` }, texts.write)
     ),
     h(
       'ul',
       { className: 'admin-tiles' },
       (['published', 'drafts', 'scheduled'] as const).map((key) =>
-        h('li', { key }, h('a', { href: articles }, h('strong', null, data[key]), h('span', null, texts[key])))
+        h('li', { key }, h('a', { href: `${articles}?state=${STATE[key]}` }, h('strong', null, data[key]), h('span', null, texts[key])))
       )
     ),
     data.latest.length > 0 && h('h3', null, texts.latest),
@@ -89,39 +94,12 @@ const Dashboard = ({ texts, base }: { texts: DashboardTexts; base: string }) => 
 };
 
 /** Call once, in keystatic.config.ts. Pass texts for an admin in another language. */
-export function showDashboard(texts: DashboardTexts = TEXTS): void {
-  // The build and the data check read the config too, without a page.
-  if (typeof document === 'undefined') return;
-  const host = document.createElement('div');
-  host.className = 'admin-dashboard';
-  let root: Root | undefined;
-  let shown = '';
-  const place = () => {
-    const { pathname } = window.location;
-    if (!HOME.test(pathname)) return host.remove();
-    if (!host.isConnected) {
-      const cards = at('homeCards').at(-1)?.parentElement;
-      if (!cards) return;
-      cards.before(host);
-    }
-    // Again after a switch to another branch: the links name it.
-    const base = pathname.replace(/\/$/, '');
-    if (base === shown) return;
-    shown = base;
-    root ??= createRoot(host);
-    const fallback = h('p', { className: 'admin-note' }, texts.failed);
-    root.render(h(OwnPart, { name: 'dashboard', fallback }, h(Dashboard, { texts, base })));
-  };
-  // This runs while the config loads, so an error that got out would leave a blank admin.
-  const tryPlace = () => {
-    try {
-      place();
-    } catch (error) {
-      observer.disconnect();
-      reportFailure('dashboard', error);
-    }
-  };
-  const observer = new MutationObserver(tryPlace);
-  observer.observe(document.body, { childList: true, subtree: true });
-  tryPlace();
-}
+export const showDashboard = (texts: DashboardTexts = TEXTS): void =>
+  showPanel({
+    name: 'dashboard',
+    className: 'admin-dashboard',
+    address: HOME,
+    above: () => at('homeCards').at(-1)?.parentElement,
+    draw: (base) => h(Dashboard, { texts, base }),
+    fallback: h('p', { className: 'admin-note' }, texts.failed),
+  });
