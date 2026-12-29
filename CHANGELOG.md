@@ -6,6 +6,8 @@ The releases up to v0.13.0 were made before this repository was public. They sta
 
 ## Unreleased
 
+## v0.17.0 (2026-12-29)
+
 - An editor can put ready-made blocks in the text of an article: a note, a card that leads to another article, and an invitation with the contact button.
   - They are under the + in the bar of the editor. The rules are managed, in the new `src/kit/article-sections.ts` and `src/kit/admin-sections.ts`; the blocks themselves are the site's own, in `keystatic/sections.ts` and `src/components/ArticleSection.astro`, so a site can add its own.
   - A block that points at an article that is not on the site is left out, and the build says so. The summary and the reading time of an article do not count them.
