@@ -313,6 +313,9 @@ export const MODULES: Record<string, Record<string, string>> = {
   'src/kit/article-order.mjs': {
     articleOrder: 'The slugs of the articles on the site, newest first, for `__ARTICLE_ORDER__`.',
   },
+  'src/kit/article-redirects.mjs': {
+    articleRedirects: 'An Astro integration that adds to `dist/_redirects` a rule from the old address of each article or category that was renamed, deleted or archived. Its argument is the address of the blog, when it is not `/blog/`.',
+  },
   'src/kit/blog.ts': {
     ARTICLE_STATUSES: 'The states of an article, `draft`, `published` and `archived`, as options of a Keystatic select.',
     SLUG: 'The pattern of a slug: lowercase letters and digits, with one hyphen or underscore between words.',
@@ -351,6 +354,7 @@ export const INTERNAL_MODULES: Record<string, string> = {
 
 /** Exports of a public module that no starter file has ever imported: they serve managed files and the kit's tests. */
 export const INTERNAL_EXPORTS: Record<string, string[]> = {
+  'src/kit/article-redirects.mjs': ['chooseRules', 'addRules', 'readVersion', 'addHeaders', 'wantedRules'],
   'src/kit/approval.ts': ['HeldArticle', 'parseApprovers', 'savedBy', 'holdUnapproved', 'isWanted'],
   'src/kit/admin-bulk-edit.ts': ['BulkTexts', 'BulkBarProps'],
   'scripts/sitemap-lastmod.mjs': ['contentFileForRoute'],

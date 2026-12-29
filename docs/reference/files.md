@@ -4,7 +4,7 @@
 
 Every path the template renders, once with default answers and once with every boolean question set to true and `intake` set to `rebuild`. "Gated by" lists the questions that, switched off alone (`none` for `intake`), remove the file; `intake=rebuild` means `new` does not bring it either.
 
-## Managed (63)
+## Managed (64)
 
 Kept current by `astro-kit update`.
 
@@ -60,6 +60,7 @@ Kept current by `astro-kit update`.
 | `src/kit/approval.ts` | `use_keystatic`, `use_blog`, `use_approval` | no | yes |
 | `src/kit/article-order.mjs` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/article-reader.ts` | `use_keystatic`, `use_blog` | no | yes |
+| `src/kit/article-redirects.mjs` | `use_blog` | no | yes |
 | `src/kit/article-rows.ts` | `use_keystatic`, `use_blog` | no | yes |
 | `src/kit/article-sections.ts` | `use_blog` | no | yes |
 | `src/kit/blog.ts` | `use_blog` | no | yes |

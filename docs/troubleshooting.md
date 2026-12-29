@@ -200,6 +200,7 @@ STRUCTURE findings always fail. APPROVAL and PARITY findings fail only with `--p
 | `splat-covers-legacy` | STRUCTURE | a wildcard rule matches a legacy path; write exact rules |
 | `shadowed` | STRUCTURE | a redirect source is also a built page, so the page wins; remove one |
 | `gone-served` | STRUCTURE | a `gone` path is built or redirected |
+| `gone-redirected` | REPORT | a rule that the build adds to `dist/_redirects` sends a `gone` path on; the kit's own rules never do |
 | `pending` | PARITY | rows still `pending`; decide each one |
 | `unfetched` | PARITY | a `keep` or `redirect` row for a page the audit never fetched; fetch it with `astro-kit audit --include <prefix>`, or record an answered decision id |
 | `audit-truncated` | PARITY | the audit crawl was truncated and pages outside a sampled collection are still unfetched; raise `--max-pages` or run `astro-kit audit --include <prefix>` |

@@ -12,6 +12,7 @@ import { draftRoutes, siteUrl } from './src/lib/build-config.mjs';
 import { articleOrder } from './src/kit/article-order.mjs';
 [%- endif %]
 [%- if use_blog %]
+import { articleRedirects } from './src/kit/article-redirects.mjs';
 import { unusedOriginals } from './src/kit/unused-originals.mjs';
 [%- endif %]
 [%- if use_sitemap_lastmod %]
@@ -104,6 +105,8 @@ export default defineConfig({
     }),
 [%- if use_blog %]
     unusedOriginals(),
+    // The old address of a renamed, deleted or archived article, in dist/_redirects.
+    articleRedirects(),
 [%- endif %]
   ],
 

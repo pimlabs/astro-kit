@@ -645,6 +645,12 @@ const pcases: { name: string; check: string; edit: Record<string, string | null>
 ];
 
 describe('check-parity', () => {
+  test('a gone path that only the build redirects is reported, and stops nothing', () => {
+    const { code, out } = parity(paritySite({ 'dist/_redirects': `${REDIRECTS}/gone-page/ /new/ 301\n` }), '--dist', '--production');
+    expect(out).toContain('[gone-redirected] Paths marked gone that the build redirects: /gone-page.');
+    expect(code).toBe(0);
+  });
+
   // The gate and `astro-kit audit` read url-map.md with separate code: a row that only one of them accepts loses its decision.
   test('reads the same rows as astro-kit audit', async () => {
     const gate = await import(join(paritySite(), 'scripts/check-parity.mjs'));

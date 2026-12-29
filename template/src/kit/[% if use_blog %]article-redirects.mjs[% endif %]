@@ -1,0 +1,445 @@
+// @ts-check
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Keeps the old address of an article or a category working, without a developer.
+ * After a build, `articleRedirects()` adds to dist/_redirects:
+ *
+ *   - an archived article: to its category, 302, because it may come back
+ *   - a changed slug, read from git: to the new address, 301
+ *   - a deleted article, read from git: to its category, or else the blog, 301
+ *   - a deleted category, read from git: to the blog, 301
+ *
+ * The rules in public/_redirects win, and an address that audit/url-map.md calls gone gets
+ * none. Cloudflare applies a redirect also where a page exists, so an address that has a
+ * page gets no rule, and no rule leads to a page that is not there. Nothing
+ * here fails the build: an editor must not be able to stop a deploy.
+ */
+
+const POSTS = 'src/content/posts';
+const CATEGORIES = 'src/data/categories';
+const APPROVERS = 'keystatic/approvers.json';
+
+/** Cloudflare refuses the exact rules after this many, and deploy.yml fails on a refused rule. */
+const MAX_RULES = 2000;
+
+/** The address GitHub gives to the app of Keystatic Cloud. */
+const KEYSTATIC_CLOUD = /^(\d+\+)?keystatic-cloud\[bot\]@users\.noreply\.github\.com$/i;
+
+/** @typedef {{ from: string, to: string[], status: 301 | 302 }} Wanted `to`: the first one that leads to a page counts */
+/** @typedef {{ forms: string[], to: string, status: 301 | 302 }} Rule `forms`: the address with the slash and without it */
+
+const withSlash = (/** @type {string} */ path) => (path.endsWith('/') ? path : `${path}/`);
+
+/**
+ * The rules to add, and what was left out with the reason.
+ *
+ * @param {string} existing the text of _redirects
+ * @param {Wanted[]} wanted for one address, the first one that leads to a page counts
+ * @param {(path: string) => boolean} isBuilt whether the build has a page there
+ * @param {number} [max] exact rules that Cloudflare takes
+ */
+export function chooseRules(existing, wanted, isBuilt, max = MAX_RULES) {
+  const lines = existing.split('\n').flatMap((line) => {
+    const [from = '', to = ''] = line.trim().split(/\s+/);
+    return from.startsWith('/') && to ? [{ from, to }] : [];
+  });
+  const isPattern = (/** @type {string} */ path) => /[:*]/.test(path);
+  // The first of two rules for one address counts.
+  const exact = new Map(lines.filter(({ from }) => !isPattern(from)).reverse().map(({ from, to }) => [from, to]));
+  const patterns = lines
+    .filter(({ from }) => isPattern(from))
+    .map(({ from }) => new RegExp(`^${from.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/:[A-Za-z]\w*/g, '[^/]+')}$`));
+  const isTaken = (/** @type {string} */ path) => exact.has(path) || patterns.some((pattern) => pattern.test(path));
+
+  /** @type {Map<string, Wanted[]>} */
+  const chosen = new Map();
+  /** @type {string[]} */
+  const skipped = [];
+  for (const rule of wanted) {
+    if (isBuilt(rule.from)) continue;
+    const others = chosen.get(rule.from);
+    if (others) {
+      others.push(rule);
+      continue;
+    }
+    // A rule that only adds the slash decides nothing about the page.
+    const bare = rule.from.slice(0, -1);
+    if (isTaken(rule.from) || (isTaken(bare) && exact.get(bare) !== rule.from)) skipped.push(`${rule.from}: public/_redirects has a rule for it`);
+    else chosen.set(rule.from, [rule]);
+  }
+
+  /**
+   * Where a visitor ends, so that one is sent on once. Temporary when any step is.
+   *
+   * @param {string} at
+   * @param {Set<string>} passed every address tried so far: one that failed fails again
+   * @returns {{ to: string, status: 301 | 302 } | undefined}
+   */
+  const follow = (at, passed) => {
+    if (passed.has(at)) return undefined;
+    passed.add(at);
+    // A rule in public/_redirects answers before a page does. It only must not lead back here.
+    const theirs = exact.get(at);
+    if (theirs !== undefined) {
+      const path = theirs.replace(/[?#].*$/, '');
+      const next = exact.has(path) ? path : withSlash(path);
+      const goesOn = exact.has(next) || chosen.has(next) || passed.has(next);
+      return !goesOn || follow(next, passed) ? { to: at, status: 301 } : undefined;
+    }
+    if (isBuilt(at)) return { to: at, status: 301 };
+    for (const { to, status } of chosen.get(at) ?? []) {
+      for (const next of to) {
+        // Not on through an address that another article had before.
+        if (!exact.has(next) && !isBuilt(next)) continue;
+        const end = follow(next, passed);
+        if (end) return { to: end.to, status: status === 302 ? 302 : end.status };
+      }
+    }
+    return undefined;
+  };
+
+  /** @type {Rule[]} */
+  const rules = [];
+  let room = max - lines.length;
+  for (const from of chosen.keys()) {
+    const end = follow(from, new Set());
+    // Neither form is a file, so nothing adds the slash. A site may have that rule already.
+    const forms = [from, from.slice(0, -1)].filter((form) => !isTaken(form));
+    if (!end) skipped.push(`${from}: no page to lead to, such as while its article is a draft or has a later date`);
+    else if (forms.length > room) skipped.push(`${from}: Cloudflare takes ${max} rules`);
+    else {
+      rules.push({ forms, ...end });
+      room -= forms.length;
+    }
+  }
+  return { rules, skipped };
+}
+
+/**
+ * Above the first pattern rule, because Cloudflare counts every rule below one as a pattern, and takes only 100.
+ *
+ * @param {string} existing
+ * @param {Rule[]} rules
+ */
+export function addRules(existing, rules) {
+  if (rules.length === 0) return existing;
+  const lines = rules.flatMap(({ forms, to, status }) => forms.map((form) => `${form} ${to} ${status}`));
+  const block = `# Moved, deleted and archived articles: src/kit/article-redirects.mjs\n${lines.join('\n')}\n`;
+  const at = existing.search(/^[ \t]*\/\S*[:*]/m);
+  if (at < 0) return `${existing.trimEnd()}\n\n${block}`.trimStart();
+  return `${existing.slice(0, at)}${block}\n${existing.slice(at)}`;
+}
+
+/** The file of an article or a category, with a name that gets a page (SLUG in blog.ts). @param {string} file */
+const isEntry = (file) => /^[a-z0-9_-]+$/.test(basename(file, extname(file))) && [`${POSTS}.md`, `${CATEGORIES}.json`].includes(dirname(file) + extname(file));
+
+/**
+ * What one version of an entry says. `title` tells whether two files are one entry.
+ *
+ * `publishDate` is a day.
+ *
+ * @typedef {{ title: string, status: string, category: string, publishDate: string }} Version
+ */
+
+/** @param {string} text @returns {Version} */
+export function readVersion(text) {
+  if (text.startsWith('{')) {
+    const name = /"name":\s*"((?:[^"\\]|\\.)*)"/.exec(text)?.[1] ?? '';
+    return { title: name, status: 'published', category: '', publishDate: '' };
+  }
+  const frontMatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+  const field = (/** @type {string} */ key) => new RegExp(`^${key}:[ \\t]*["']?([^"'\\s]+)`, 'm').exec(frontMatter)?.[1] ?? '';
+  // A long title goes on in the next lines, which are indented.
+  const title = /^title:(.*(?:\r?\n[ \t]+.*)*)/m.exec(frontMatter)?.[1] ?? '';
+  return { title: title.replace(/^\s*[>|][+-]?\s/, '').replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2'), status: field('status'), category: field('category'), publishDate: field('publishDate').slice(0, 10) };
+}
+
+/**
+ * An article or a category through all its names. `last` is the id of its newest text.
+ *
+ * @typedef {{ last: string }} Entry
+ * @typedef {{ entry: Entry, blob: string }} Held what stands under a name at one commit
+ * @typedef {{ kind: string, file: string, old: string, new: string }} Change `old` and `new` are ids of file contents
+ * @typedef {{ sha: string, parents: string[], time: number, isSave: boolean, people: string, changes: Change[] }} Commit `isSave`: made in the admin, by `people`
+ */
+
+/**
+ * The output of `git log --raw`. A merge has what it changed on the branch it was made on.
+ *
+ * @param {string} log with `LOG_FORMAT`
+ * @returns {Commit[]}
+ */
+const readCommits = (log) =>
+  log.split('\x1e').slice(1).map((text) => {
+    const [head = '', ...lines] = text.split('\n');
+    const [sha = '', parents = '', time = '', author = '', people = ''] = head.split('\x1f');
+    const changes = lines.flatMap((line) => {
+      const [, before = '', after = '', kind = '', file = ''] = /^:\d+ \d+ (\w+) (\w+) (\w)\t(.*)$/.exec(line) ?? [];
+      return isEntry(file) ? [{ kind, file, old: before, new: after }] : [];
+    });
+    return { sha, parents: parents.split(' ').filter(Boolean), time: Number(time) * 1000, isSave: KEYSTATIC_CLOUD.test(author), people, changes };
+  });
+const LOG_FORMAT = '--format=%x1e%H%x1f%P%x1f%ct%x1f%ae%x1f%(trailers:key=co-authored-by,valueonly,separator=%x20)';
+
+const nameAndText = (/** @type {string} */ file, /** @type {string} */ blob) => `${file} ${blob}`;
+
+/**
+ * Which entry stood under which name, at every commit.
+ *
+ * @param {Commit[]} commits oldest first
+ * @param {(blob: string) => Version} versionOf
+ */
+function readHistory(commits, versionOf) {
+  /** @type {Map<string, Map<string, Held>>} */
+  const states = new Map();
+  /** By `nameAndText`. @type {Map<string, Entry>} */
+  const known = new Map();
+  for (const { sha, parents, isSave, changes } of commits) {
+    const [before, ...merged] = parents.map((parent) => states.get(parent));
+    /** @type {Map<string, Held>} */
+    const now = new Map(before);
+    for (const { file } of changes) now.delete(file);
+
+    /** Where the entry of each file was before, or that it is a new one. Not git's own guess, which takes two files that look alike for one. @type {Map<Change, Change>} */
+    const cameFrom = new Map();
+    /** @type {Set<Change>} */
+    const moved = new Set();
+    /** @param {(from: Change, to: Change) => boolean} isSame */
+    const pair = (isSame) => {
+      for (const from of changes) {
+        if (from.kind === 'A' || moved.has(from)) continue;
+        const to = changes.find((other) => other.kind !== 'D' && !cameFrom.has(other) && dirname(other.file) === dirname(from.file) && isSame(from, other));
+        if (!to) continue;
+        moved.add(from);
+        cameFrom.set(to, from);
+      }
+    };
+    const count = (/** @type {string} */ kind) => changes.filter((change) => change.kind === kind).length;
+    // A save in the admin is about one entry.
+    if (isSave && count('A') === 1 && count('D') === 1) pair((from, to) => from.kind === 'D' && to.kind === 'A');
+    // One commit can move two entries, one of them to the old name of the other.
+    pair((from, to) => from.old === to.new);
+    const hasTitle = (/** @type {Change} */ from, /** @type {Change} */ to) => versionOf(from.old).title !== '' && versionOf(from.old).title === versionOf(to.new).title;
+    pair((from, to) => from === to && hasTitle(from, to));
+    pair(hasTitle);
+    /** A change that was taken back, or the same commit on two branches. @param {Change} change */
+    const knownAs = (change) => {
+      const entry = known.get(nameAndText(change.file, change.new));
+      return entry && [...now.values()].some((held) => held.entry === entry) ? undefined : entry;
+    };
+
+    for (const change of changes) {
+      if (change.kind === 'D') continue;
+      const { file, new: blob } = change;
+      // A merge can put the text of one branch under the name that the other one gave the file.
+      const theirs = merged.flatMap((state) => state?.get(file) ?? []);
+      const entry =
+        [...theirs, ...merged.flatMap((state) => [...(state?.values() ?? [])])].find((held) => held.blob === blob)?.entry ??
+        before?.get(cameFrom.get(change)?.file ?? '')?.entry ??
+        theirs.find((held) => versionOf(blob).title !== '' && versionOf(held.blob).title === versionOf(blob).title)?.entry ??
+        knownAs(change) ??
+        (moved.has(change) ? undefined : before?.get(file)?.entry) ??
+        theirs[0]?.entry ??
+        { last: blob };
+      entry.last = blob;
+      now.set(file, { entry, blob });
+      known.set(nameAndText(file, blob), entry);
+    }
+    states.set(sha, now);
+  }
+  return { states, known };
+}
+
+/**
+ * What the content and its history ask for, before anything is known about the build.
+ *
+ * @param {string} root
+ * @param {string} blog the address of the blog
+ * @returns {Wanted[]}
+ */
+export function wantedRules(root, blog = '/blog/') {
+  /** Empty where git has no answer. @param {string[]} args @param {string} [input] */
+  const git = (args, input = '') => {
+    try {
+      return execFileSync('git', ['-c', 'core.quotepath=off', ...args], { cwd: root, input, stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 1e9 });
+    } catch {
+      return Buffer.alloc(0);
+    }
+  };
+  const address = (/** @type {string} */ file) => `${blog}${dirname(file) === CATEGORIES ? 'category/' : ''}${basename(file, extname(file))}/`;
+
+  // Without --full-history, git leaves out what one side of a merge made and deleted.
+  const log = git(['log', '--full-history', '--parents', '--topo-order', '--diff-merges=first-parent', '--no-renames', '--raw', '--no-abbrev', LOG_FORMAT, '--', POSTS, CATEGORIES, APPROVERS]);
+  const newestFirst = readCommits(log.toString());
+  /** The texts of these objects, without those that are not in this clone. @param {string[]} names @returns {Map<string, string>} */
+  const textsOf = (names) => {
+    const texts = new Map();
+    const contents = git(['cat-file', '--batch'], names.map((name) => `${name}\n`).join(''));
+    let start = 0;
+    for (const name of names) {
+      const end = contents.indexOf(10, start);
+      const size = /^\w+ blob (\d+)$/.exec(contents.toString('utf8', start, end))?.[1];
+      start = end + 1;
+      if (size === undefined) continue;
+      texts.set(name, contents.toString('utf8', start, start + Number(size)));
+      start += Number(size) + 1;
+    }
+    return texts;
+  };
+  const blobs = [...new Set(newestFirst.flatMap(({ changes }) => changes.flatMap((change) => [change.old, change.new])))].filter((blob) => !/^0+$/.test(blob));
+  const versions = new Map([...textsOf(blobs)].map(([blob, text]) => [blob, readVersion(text)]));
+  const versionOf = (/** @type {string} */ blob) => versions.get(blob) ?? readVersion('');
+  const { states, known } = readHistory(newestFirst.toReversed(), versionOf);
+  /** @type {Map<string, Held>} */
+  const committed = states.get(newestFirst[0]?.sha ?? '') ?? new Map();
+
+  // The files as this build has them: `approval.ts` may have put an older version there, under an older name.
+  /** @type {Map<Entry, { file: string, version: Version }[]>} */
+  const places = new Map();
+  /** @type {Map<string, Entry>} */
+  const holders = new Map();
+  /** Also those that are not in git. @type {[string, Entry][]} */
+  const archived = [];
+  for (const folder of [POSTS, CATEGORIES]) {
+    for (const name of existsSync(join(root, folder)) ? readdirSync(join(root, folder)) : []) {
+      const file = `${folder}/${name}`;
+      if (!isEntry(file)) continue;
+      const bytes = readFileSync(join(root, file));
+      const blob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+      const held = committed.get(file);
+      const entry = (held?.blob === blob ? held.entry : known.get(nameAndText(file, blob))) ?? held?.entry ?? { last: '' };
+      const version = readVersion(bytes.toString());
+      places.set(entry, [...(places.get(entry) ?? []), { file, version }]);
+      if (version.status === 'archived') archived.push([file, entry]);
+    }
+  }
+
+  // Who had an address last. First by what was on this branch, which is the site, and then by the
+  // branches that were merged into it: `git pull` makes a branch of what was on the site.
+  /** @type {Commit[]} */
+  const line = [];
+  const bySha = new Map(newestFirst.map((commit) => [commit.sha, commit]));
+  for (let commit = /** @type {Commit | undefined} */ (newestFirst[0]); commit; commit = bySha.get(commit.parents[0] ?? '')) line.push(commit);
+  const isOnLine = new Set(line);
+
+  // An article that an editor published waits while keystatic/approvers.json lists others: see `approval.ts`.
+  const lists = textsOf(newestFirst.map(({ sha }) => `${sha}:${APPROVERS}`));
+  /** @param {Commit} commit @returns {string[]} */
+  const approversAt = ({ sha }) => lists.get(`${sha}:${APPROVERS}`)?.toLowerCase().match(/[^\s"]+@[^\s"]+/g) ?? [];
+  const waits = (/** @type {Commit} */ commit) => {
+    const approvers = commit.isSave ? approversAt(commit) : [];
+    const people = [...commit.people.toLowerCase().matchAll(/<([^<>]+)>/g)].map(([, email = '']) => email.trim());
+    return approvers.length > 0 && !(people.length > 0 && people.every((email) => approvers.includes(email)));
+  };
+  const dayAt = (/** @type {number} */ time, /** @type {number} */ hours) => new Date(time + hours * 3_600_000).toISOString().slice(0, 10);
+
+  /** Where in `line` the text under each name was changed next. @type {Map<string, number>} */
+  const next = new Map();
+  /** @type {[string, Entry][]} */
+  const live = [];
+  /** @type {[string, Entry][]} */
+  const onceArchived = [];
+  for (const [place, commit] of [...line, ...newestFirst.filter((other) => !isOnLine.has(other))].entries()) {
+    const isWaiting = waits(commit);
+    for (const { file, new: blob } of commit.changes) {
+      const end = isOnLine.has(commit) ? next.get(file) : undefined;
+      if (isOnLine.has(commit)) next.set(file, place);
+      const entry = states.get(commit.sha)?.get(file)?.entry;
+      if (!entry) continue;
+      const { status, publishDate } = versionOf(blob);
+      if (status === 'archived') onceArchived.push([file, entry]);
+      if (status !== 'published') continue;
+      if (dirname(file) === POSTS) {
+        // The time zone of the site is not known here. For a text that is still there, its day has to
+        // have begun everywhere: until then the build knows better. For an older one, anywhere.
+        const lastDay = end === undefined ? dayAt(Date.now(), -12) : dayAt(line[end]?.time ?? 0, 14);
+        if (!publishDate || publishDate > lastDay) continue;
+        // An emptied list lets everything through that waited until then.
+        if (isWaiting && (!isOnLine.has(commit) || !line.slice((end ?? -1) + 1, place).some((later) => approversAt(later).length === 0))) continue;
+      }
+      live.push([file, entry]);
+    }
+  }
+  // Archived, and never seen on this site: perhaps on the one before it. Any other claim to the address comes first.
+  for (const [file, entry] of [...live, ...onceArchived, ...archived]) if (!holders.has(file)) holders.set(file, entry);
+
+  // What the URL map of a rebuilt site gives up on purpose.
+  const urlMap = join(root, 'audit/url-map.md');
+  const gone = new Set(
+    [...(existsSync(urlMap) ? readFileSync(urlMap, 'utf8') : '').matchAll(/^\s*\|\s*`?(\/[^`|\s]*)`?\s*\|[^|]*\|\s*`?gone`?\s*\|/gm)].map(([, path = '']) => withSlash(path))
+  );
+
+  /** The category may have another name now, or have gone: then the blog is next. @param {Version} version */
+  const listsOf = ({ category }) => {
+    if (!category) return [blog];
+    const file = `${CATEGORIES}/${category}.json`;
+    const entry = holders.get(file);
+    return [file, ...((entry && places.get(entry)) ?? []).map((place) => place.file)].map(address).concat(blog);
+  };
+  return [...holders].flatMap(([file, entry]) => {
+    const from = address(file);
+    if (gone.has(from)) return [];
+    // Another article has the address now, such as a draft: it may get a page there.
+    const status = committed.has(file) ? 302 : 301;
+    const own = places.get(entry) ?? [];
+    if (own.length === 0) return [{ from, to: dirname(file) === CATEGORIES ? [blog] : listsOf(versionOf(entry.last)), status }];
+    return own.map((place) => {
+      if (place.version.status === 'archived') return { from, to: listsOf(place.version), status: 302 };
+      // Not for good to a name that is about to change: once the new one is approved, a browser
+      // that remembers this would go in a circle.
+      return { from, to: [address(place.file)], status: committed.get(place.file)?.entry === entry ? status : 302 };
+    });
+  });
+}
+
+/**
+ * Tells browsers to ask again for each address of the blog. They keep a 301 for good otherwise, and
+ * go in a circle when an editor takes a new slug back. Cloudflare sends pages with the same line.
+ *
+ * @param {string} existing the text of _headers
+ * @param {string} blog
+ */
+export function addHeaders(existing, blog) {
+  // A header of two rules is joined, so not over the files of the whole site.
+  if (blog === '/' || existing.split('\n').some((line) => line.trim() === `${blog}*`)) return existing;
+  return `${existing.trimEnd()}\n\n# So that no browser keeps a redirect: src/kit/article-redirects.mjs\n${blog}*\n  Cache-Control: public, max-age=0, must-revalidate\n`.trimStart();
+}
+
+/**
+ * An Astro integration, for `integrations` in astro.config.mjs.
+ *
+ * @param {string} [blog] the address of the blog, when it is not /blog/. Categories stand below it, in category/.
+ * @returns {import('astro').AstroIntegration}
+ */
+export function articleRedirects(blog = '/blog/') {
+  return {
+    name: 'article-redirects',
+    hooks: {
+      'astro:build:done': ({ dir, logger }) => {
+        const root = process.cwd();
+        const dist = fileURLToPath(dir);
+        const file = join(dist, '_redirects');
+        const existing = existsSync(file) ? readFileSync(file, 'utf8') : '';
+        const { rules, skipped } = chooseRules(existing, wantedRules(root, blog), (path) => existsSync(join(dist, path, 'index.html')));
+        try {
+          // A clone without its history, such as in a cloud session. deploy.yml fetches all of it.
+          const isShallow = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true';
+          if (isShallow) logger.warn('this clone lacks older commits, so redirects from old addresses may be missing');
+        } catch {
+          logger.warn('git gave no answer here, so redirects from changed and deleted addresses are missing');
+        }
+        for (const line of skipped) logger.warn(`no redirect from ${line}`);
+        if (rules.length === 0) return;
+        writeFileSync(file, addRules(existing, rules));
+        const headers = join(dist, '_headers');
+        writeFileSync(headers, addHeaders(existsSync(headers) ? readFileSync(headers, 'utf8') : '', blog));
+        logger.info(`${rules.length} old address(es) of articles redirected`);
+      },
+    },
+  };
+}
